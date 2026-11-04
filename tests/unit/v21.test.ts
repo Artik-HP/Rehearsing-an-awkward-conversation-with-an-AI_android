@@ -19,7 +19,8 @@ const fixed = (v: number) => () => v;
 
 describe("новые развилки графа", () => {
   it("каждый сценарий содержит узлы ухода от темы, ультиматума, смягчения и проверки", () => {
-    for (const s of scenarios.filter((x) => x.version === 2))
+    // Авторские графы ScenarioV3 не строятся по шаблону 2.x; их проверяет validateV3.
+    for (const s of scenarios.filter((x) => x.version === 2 && !x.v3))
       for (const id of ["deflect", "ultimatum", "warm", "doubt"]) expect(s.nodes[id], `${s.id}:${id}`).toBeDefined();
   });
   it("избегающий собеседник чаще уходит от темы, готовый к компромиссу — смягчается", () => {

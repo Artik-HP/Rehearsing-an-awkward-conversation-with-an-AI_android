@@ -341,3 +341,19 @@ test("ScenarioV3: предыстория, разбор типичных ошиб
     page.getByRole("button", { name: /^Я ценю, сколько ты работаешь/ }),
   ).toBeVisible();
 });
+
+test("ScenarioV3: первая авторская партия видна в каталоге и открывается", async ({
+  page,
+}) => {
+  await page.goto("/#catalog");
+  await page.getByLabel("Поиск сценариев").fill("Отношения 3.0");
+  await expect(page.locator(".scenario-card")).toHaveCount(10);
+  await page
+    .getByRole("heading", { name: "Отказаться заводить щенка прямо сейчас" })
+    .click();
+  await expect(page.getByText(/Партнёр нашёл щенка в приюте/)).toBeVisible();
+  await page.getByText("Роли, границы и что для вас важно").click();
+  await expect(page.getByText(/Не соглашусь из жалости/)).toBeVisible();
+  // Скрытая история про детскую собаку до разговора не раскрывается.
+  await expect(page.getByText(/отдали при переезде/)).toHaveCount(0);
+});

@@ -28,12 +28,17 @@ try {
   const text = await page.locator(".context-card").innerText();
   const openings = await page.locator(".reply-choices > *").count();
   await page.screenshot({ path: "artifacts/audit-v3/device-v3-scenario.png" });
+  await page.evaluate(() => (location.hash = "#catalog"));
+  await page.getByLabel("Поиск сценариев").fill("Отношения 3.0");
+  await page.locator(".scenario-card").first().waitFor();
+  const batchCards = await page.locator(".scenario-card").count();
   const result = {
     opened: true,
     openMs: opened,
     hasRoles: /Граница:/.test(text),
     hiddenLeak: /сокращени/i.test(text),
     replyChoices: openings,
+    batchCards,
   };
   console.log(JSON.stringify(result));
   await page.evaluate(() => (location.hash = "#home"));

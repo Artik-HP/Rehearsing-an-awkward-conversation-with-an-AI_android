@@ -1,8 +1,31 @@
 import type { ScenarioV3 } from "../../../shared/scenario-v3";
 import { partnerCancelledWeekend } from "./partner-cancelled-weekend";
+import { partnerBigPurchase } from "./partner-big-purchase";
+import { partnerChores } from "./partner-chores";
+import { partnerForgotBirthday } from "./partner-forgot-birthday";
+import { partnerJobOtherCity } from "./partner-job-other-city";
+import { partnerMeetParents } from "./partner-meet-parents";
+import { partnerNotReadyMoveIn } from "./partner-not-ready-move-in";
+import { partnerPhoneDinner } from "./partner-phone-dinner";
+import { partnerPublicJokes } from "./partner-public-jokes";
+import { partnerPuppy } from "./partner-puppy";
+import { partnerSuggestSpecialist } from "./partner-suggest-specialist";
 
 /**
  * Сценарии в формате ScenarioV3. Пишутся вручную небольшими партиями
- * с содержательной проверкой; валидатор — tests/unit/scenario-v3.test.ts.
+ * с содержательной проверкой; проверка — npx tsx scripts/v3-check.ts
+ * и tests/unit/scenario-v3.test.ts. Эталон идёт первым.
  */
-export const v3Library: ScenarioV3[] = [partnerCancelledWeekend];
+export const v3Library: ScenarioV3[] = [
+  partnerCancelledWeekend,
+  partnerBigPurchase,
+  partnerChores,
+  partnerForgotBirthday,
+  partnerJobOtherCity,
+  partnerMeetParents,
+  partnerNotReadyMoveIn,
+  partnerPhoneDinner,
+  partnerPublicJokes,
+  partnerPuppy,
+  partnerSuggestSpecialist,
+];

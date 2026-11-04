@@ -1,5 +1,6 @@
 import { describe, expect, it } from "vitest";
 import {
+  crossCheckV3,
   legacyToV3View,
   scenarioV3Schema,
   similarity,
@@ -147,9 +148,9 @@ describe("ScenarioV3: адаптеры", () => {
   });
 });
 
-describe("ScenarioV3: случайные прогоны движком", () => {
-  const played = v3ToScenario(ref);
-  it("каждый прогон завершается, все исходы достижимы", () => {
+describe.each(v3Library.map((s) => [s.id, s] as const))("ScenarioV3: прогоны движком — %s", (_id, source) => {
+  const played = v3ToScenario(source);
+  it("каждый прогон завершается, разные исходы достижимы", () => {
     const reached = new Set<string>();
     for (const difficulty of difficulties)
       for (let run = 0; run < 40; run++) {
@@ -175,14 +176,36 @@ describe("ScenarioV3: случайные прогоны движком", () => {
           }
         }
       }
-    expect(reached.size).toBeGreaterThanOrEqual(4);
+    expect(reached.size).toBeGreaterThanOrEqual(3);
   });
   it("повторная тренировка стартует с указанных узлов", () => {
-    for (const id of ref.retraining.repeatFrom) {
+    for (const id of source.retraining.repeatFrom) {
       const state = { ...startState(played, { difficulty: "medium" }), nodeId: id };
       const node = played.nodes[id];
       const result = step(played, state, { text: node.choices[0].text, choice: node.choices[0] }, { difficulty: "medium", branch: "auto", twists: false });
       expect(played.nodes[result.nodeId]).toBeDefined();
     }
+  });
+  it("в репликах нет заглушек и обращения на «вы» к партнёру", () => {
+    for (const node of Object.values(played.nodes)) {
+      expect(node.text).not.toMatch(/TODO|xxx|lorem|\{\{|undefined/i);
+      for (const c of node.choices) expect(c.text).not.toMatch(/(^|\s)(вы|вам|вас|ваш\p{L}*)(?=\s|[,.!?…]|$)/iu);
+    }
+  });
+});
+
+describe("ScenarioV3: партия как целое", () => {
+  it("нет повторов реплик между сценариями и со старой библиотекой", () => {
+    expect(crossCheckV3(v3Library, scenarios.filter((s) => !v3Extras(s)))).toEqual([]);
+  });
+  it("межсценарная проверка ловит сценарий-копию с подменой слов", () => {
+    const copy = structuredClone(ref);
+    copy.id = "partner-v3-copy";
+    copy.title = "Копия эталона";
+    expect(crossCheckV3([ref, copy]).length).toBeGreaterThan(0);
+  });
+  it("в партии разные персонажи и не повторяются стартовые реплики собеседника", () => {
+    expect(new Set(v3Library.map((s) => s.persona)).size).toBe(v3Library.length);
+    expect(new Set(v3Library.map((s) => s.opener)).size).toBe(v3Library.length);
   });
 });

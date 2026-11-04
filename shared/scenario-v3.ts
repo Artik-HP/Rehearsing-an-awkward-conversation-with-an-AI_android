@@ -392,7 +392,9 @@ export function validateV3(input: unknown): V3Report {
   for (const l of lines)
     if (medicalRisk.test(l.text)) warnings.push(`Эвристика: возможная медицинская рекомендация или доза (${l.where}) — нужна проверка специалистом`);
   // Скрытое не должно проговариваться в том, что пользователь видит до разговора.
-  const stems = (s: string) => new Set([...words(s)].filter((w) => w.length >= 7).map((w) => w.slice(0, 6)));
+  // Общие слова ситуации («квартира», «отношения», «рассказать») сами по себе ничего не раскрывают.
+  const generic = new Set(["отноше", "кварти", "расска", "разгов", "говори", "сказат", "работа", "партне", "вместе", "чувств", "сейчас", "потому", "челове", "догово"]);
+  const stems = (s: string) => new Set([...words(s)].filter((w) => w.length >= 7).map((w) => w.slice(0, 6)).filter((w) => !generic.has(w)));
   const visible = stems([v3.background.story, v3.background.relationship, v3.roles.user.goal, v3.roles.counterpart.role, v3.roles.counterpart.goal].join(" "));
   for (const h of v3.roles.counterpart.hiddenInterests) {
     const leak = [...stems(h)].filter((w) => visible.has(w));
@@ -406,4 +408,53 @@ export function validateV3(input: unknown): V3Report {
     warnings: [...new Set(warnings)],
     stats: { nodes: ids.size + 1, branches: v3.branches.length, reachableOutcomes: reachableOutcomes.size, openingIntents: intents.size },
   };
+}
+
+/* ------------------------------------------------------------------ */
+/* Межсценарная проверка: партия не должна быть шаблоном с подстановкой */
+/* ------------------------------------------------------------------ */
+
+const linesOf = (s: Scenario) =>
+  Object.entries(s.nodes).flatMap(([id, n]) => [
+    { where: `${s.id}/${id}`, text: n.text },
+    ...n.choices.map((c, k) => ({ where: `${s.id}/${id}#${k + 1}`, text: c.text })),
+  ]);
+
+/**
+ * Эвристика для авторов: почти одинаковые реплики в разных сценариях и
+ * слишком большое общее словарное пересечение двух V3-сценариев.
+ * Короткие служебные реплики (меньше четырёх значимых слов) не сравниваются.
+ */
+export function crossCheckV3(library: ScenarioV3[], others: Scenario[] = [], lineLimit = 0.8, scenarioLimit = 0.35): string[] {
+  const played = library.map((s) => v3ToScenario(s, false));
+  const prepared = (s: Scenario) => linesOf(s).map((l) => ({ ...l, w: words(l.text) })).filter((l) => l.w.size >= 4);
+  const jaccard = (x: Set<string>, y: Set<string>) => {
+    let common = 0;
+    for (const w of x) if (y.has(w)) common++;
+    return common / (x.size + y.size - common);
+  };
+  const v3Lines = played.map(prepared);
+  const pool = [...played.map((s, i) => ({ s, lines: v3Lines[i] })), ...others.map((s) => ({ s, lines: prepared(s) }))];
+  const out: string[] = [];
+  const hits = new Map<string, { other: string; count: number }>();
+  played.forEach((a, i) => {
+    for (let j = 0; j < pool.length; j++) {
+      const b = pool[j].s;
+      if (b.id === a.id || (j < played.length && j <= i)) continue;
+      for (const x of v3Lines[i])
+        for (const y of pool[j].lines)
+          if (jaccard(x.w, y.w) > lineLimit) {
+            const prev = hits.get(x.where);
+            if (prev) prev.count++;
+            else hits.set(x.where, { other: y.where, count: 1 });
+          }
+      if (j < played.length) {
+        const all = (s: Scenario) => new Set(linesOf(s).flatMap((l) => [...words(l.text)]));
+        const overlap = jaccard(all(a), all(b));
+        if (overlap > scenarioLimit) out.push(`Сценарии ${a.id} и ${b.id} слишком похожи по словарю (${overlap.toFixed(2)})`);
+      }
+    }
+  });
+  for (const [where, h] of hits) out.push(`Повтор между сценариями: ${where} ≈ ${h.other}${h.count > 1 ? ` и ещё ${h.count - 1}` : ""}`);
+  return out;
 }

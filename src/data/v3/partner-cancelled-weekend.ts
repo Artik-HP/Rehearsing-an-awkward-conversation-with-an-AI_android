@@ -306,7 +306,7 @@ export const partnerCancelledWeekend: ScenarioV3 = {
           text: "Подожди. Это прозвучало как согласие, но мне не всё равно. Давай договоримся о следующих выходных.",
           next: ["calm", "pressure"],
         },
-        { skill: "concede", text: "Ладно, пусть будет так.", next: "conceded-end" },
+        { skill: "concede", text: "Ладно. Отменю бронь на субботу и не буду об этом.", next: "conceded-end" },
       ],
     },
     "agreement-end": {
@@ -316,7 +316,7 @@ export const partnerCancelledWeekend: ScenarioV3 = {
     },
     "partial-end": {
       outcome: "partial",
-      text: "Хорошо: эту субботу до двух, а правило на будущее обсудим в среду. Не идеально, но уже понятнее.",
+      text: "Хорошо, часть решили, а правило на будущее обсудим в среду. Не идеально, но уже понятнее.",
       choices: [],
     },
     "no-deal-end": {
