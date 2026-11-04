@@ -287,7 +287,7 @@ public class RehearsalNativePlugin extends Plugin {
                 if (body.getBytes(StandardCharsets.UTF_8).length > 65536) throw new Exception();
                 JSONObject json = new JSONObject(body);
                 JSONArray messages = json.getJSONArray("messages");
-                if (messages.length() < 1 || messages.length() > 15 || json.getInt("max_tokens") > 1600 || json.getInt("max_tokens") < 1 || json.optBoolean("stream")) throw new Exception();
+                if (messages.length() < 1 || messages.length() > 15 || json.getInt("max_tokens") > 3000 || json.getInt("max_tokens") < 1 || json.optBoolean("stream")) throw new Exception();
                 for (int i = 0; i < messages.length(); i++) {
                     JSONObject message = messages.getJSONObject(i);
                     if (!(message.get("content") instanceof String) || !message.getString("role").matches("system|user|assistant")) throw new Exception();
@@ -301,7 +301,7 @@ public class RehearsalNativePlugin extends Plugin {
                 if (key.isEmpty()) { call.reject("Добавьте ключ OpenRouter в настройках приложения."); return; }
                 connection = (HttpURLConnection) new URL("https://openrouter.ai/api/v1" + path).openConnection();
                 connection.setInstanceFollowRedirects(false);
-                connection.setConnectTimeout(15000); connection.setReadTimeout(45000);
+                connection.setConnectTimeout(15000); connection.setReadTimeout(90000);
                 connection.setRequestMethod(body == null ? "GET" : "POST");
                 connection.setRequestProperty("Authorization", "Bearer " + key);
                 if (body != null) {
@@ -315,7 +315,7 @@ public class RehearsalNativePlugin extends Plugin {
                 ByteArrayOutputStream output = new ByteArrayOutputStream();
                 if (input != null) {
                     try (InputStream stream = input) {
-                        byte[] buffer = new byte[8192]; int count; long deadline = SystemClock.elapsedRealtime() + 60000;
+                        byte[] buffer = new byte[8192]; int count; long deadline = SystemClock.elapsedRealtime() + 100000;
                         while ((count = stream.read(buffer)) != -1) {
                             if (output.size() + count > 8 * 1024 * 1024 || SystemClock.elapsedRealtime() > deadline) throw new Exception();
                             output.write(buffer, 0, count);
@@ -325,7 +325,7 @@ public class RehearsalNativePlugin extends Plugin {
                 JSObject result = new JSObject(); result.put("status", status); result.put("body", output.toString("UTF-8"));
                 String retry = connection.getHeaderField("Retry-After"); if (retry != null) result.put("retryAfter", retry);
                 call.resolve(result);
-            } catch (java.net.SocketTimeoutException ignored) { call.reject("OpenRouter не ответил за 45 секунд. Можно повторить запрос вручную или продолжить автономно.", "NETWORK_TIMEOUT"); }
+            } catch (java.net.SocketTimeoutException ignored) { call.reject("OpenRouter не ответил за 90 секунд. Можно повторить запрос вручную или продолжить автономно.", "NETWORK_TIMEOUT"); }
             catch (javax.net.ssl.SSLException ignored) { call.reject("Не удалось установить защищённое соединение с OpenRouter. Проверьте сеть и дату телефона.", "NETWORK_TLS"); }
             catch (Exception ignored) { call.reject("Не удалось связаться с OpenRouter. Проверьте интернет или продолжите автономно.", "NETWORK_UNAVAILABLE"); }
             finally { if (connection != null) connection.disconnect(); }

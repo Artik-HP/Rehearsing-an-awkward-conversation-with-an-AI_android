@@ -45,6 +45,31 @@ if (!page) throw new Error("WebView приложения не найден.");
 page.setDefaultTimeout(15000);
 const errors = [];
 page.on("pageerror", (e) => errors.push(String(e)));
+// Проверка идёт в реальном приложении владельца: настройки сохраняются и восстанавливаются,
+// а приватный режим не даёт тестовым разговорам попасть в историю.
+const savedSettings = await page.evaluate(() => localStorage.getItem("rehearsal-settings"));
+const ownerSettings = (() => {
+  try {
+    return JSON.parse(savedSettings ?? "{}");
+  } catch {
+    return {};
+  }
+})();
+report.ownerSettingsSnapshot = {
+  preferAI: ownerSettings.preferAI ?? false,
+  pauseBeforeReply: ownerSettings.pauseBeforeReply ?? false,
+  privateMode: ownerSettings.privateMode ?? false,
+};
+report.keyConfigured = (await page.evaluate(() => window.Capacitor.Plugins.RehearsalNative.keyStatus())).configured;
+await page.evaluate((s) => {
+  localStorage.setItem(
+    "rehearsal-settings",
+    JSON.stringify({ ...s, privateMode: true, preferAI: false, pauseBeforeReply: false, hints: true, showState: true, voiceReplies: false, handsFree: false, model: "anthropic/claude-haiku-5.5" }),
+  );
+}, ownerSettings);
+report.ownerModel = ownerSettings.model || "(по умолчанию)";
+// Настройки читаются при запуске приложения — нужна полная перезагрузка.
+await page.reload();
 try {
   await page.goto("https://localhost/#home");
   await expect(page.getByText("разработчик Artik_HP", { exact: true })).toBeVisible();
@@ -155,12 +180,39 @@ try {
     }
     pass("native-on-device-recognition-twice", { attempts });
   }
+  // Живой ИИ-режим на телефоне — только если владелец сам подключил ключ (ключ не вводится скриптом).
+  if (report.keyConfigured) {
+    await page.goto("https://localhost/#catalog");
+    await page.getByLabel("Поиск сценариев").fill("не хватает внимания");
+    await page.getByRole("heading", { name: "Сказать, что не хватает внимания" }).click();
+    await page.getByLabel("Формат", { exact: true }).selectOption("ai");
+    await page.getByLabel("Согласен отправлять текст этой репетиции").check();
+    const t0 = Date.now();
+    await page.getByLabel("Своя реплика").fill("Мне правда не хватает наших вечеров. Давай договоримся ужинать без телефонов.");
+    await page.getByRole("button", { name: "Отправить реплику" }).click();
+    await expect(page.locator(".message.assistant").nth(1)).toBeVisible({ timeout: 90000 });
+    const aiReply = await page.locator(".message.assistant").nth(1).innerText();
+    pass("phone-ai-dialogue", { ms: Date.now() - t0, reply: aiReply.slice(0, 120) });
+    await page.getByRole("button", { name: "Варианты ответа от ИИ" }).click();
+    await expect(page.locator(".ai-suggestions .choice-row").first()).toBeVisible({ timeout: 90000 });
+    pass("phone-ai-suggestions", { count: await page.locator(".ai-suggestions .choice-row").count() });
+    await shot("08-phone-ai");
+    report.aiCostShown = await page.locator(".micro-copy", { hasText: "Учтённая стоимость" }).innerText().catch(() => "");
+  }
   await page.goto("https://localhost/#settings");
   await expect(page.getByRole("heading", { name: "Тренировка и голос" })).toBeVisible();
   await shot("07-settings");
   if (errors.length) throw new Error(`Ошибки страницы: ${errors.join(" | ")}`);
   pass("no-page-errors");
 } finally {
+  // Возвращаем настройки владельца в точности как были.
+  await page
+    .evaluate((s) => (s === null ? localStorage.removeItem("rehearsal-settings") : localStorage.setItem("rehearsal-settings", s)), savedSettings)
+    .catch(() => undefined);
+  await page.goto("https://localhost/#home").catch(() => undefined);
+  await page.reload().catch(() => undefined);
+  report.settingsRestored =
+    (await page.evaluate(() => localStorage.getItem("rehearsal-settings")).catch(() => "?")) === savedSettings;
   await writeFile(`${out}/report.json`, JSON.stringify(report, null, 2));
   await browser.close().catch(() => undefined);
   try {

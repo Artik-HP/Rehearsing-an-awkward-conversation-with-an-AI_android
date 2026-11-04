@@ -4,10 +4,10 @@
 
 ## Установка на Samsung
 
-Готовый тестовый APK: `artifacts/android/rehearsal-2.1.0-debug.apk`. Подключение, установка и настройка — в [ANDROID_SETUP.md](ANDROID_SETUP.md). Это сборка для личного тестирования с отладочной подписью; для магазина нужна release-подпись владельца. Установка поверх 1.0.0 сохраняет историю, фразы, записи и ключ.
+Готовый тестовый APK: `artifacts/android/rehearsal-2.1.1-debug.apk`. Подключение, установка и настройка — в [ANDROID_SETUP.md](ANDROID_SETUP.md). Это сборка для личного тестирования с отладочной подписью; для магазина нужна release-подпись владельца. Установка поверх 1.0.0 сохраняет историю, фразы, записи и ключ.
 
 ```powershell
-.tools\android-sdk\platform-tools\adb.exe install -r artifacts\android\rehearsal-2.1.0-debug.apk
+.tools\android-sdk\platform-tools\adb.exe install -r artifacts\android\rehearsal-2.1.1-debug.apk
 ```
 
 ## Что умеет версия 2.1
@@ -58,7 +58,9 @@ npm run scenarios
 ```powershell
 npm run check        # типы, 793 unit/integration теста, сборка
 npm run test:e2e     # Playwright: десктоп + мобильная раскладка Samsung
-$env:ANDROID_SERIAL="YOUR_DEVICE_SERIAL"; node scripts/device-v2-check.mjs   # живая проверка на телефоне
+$env:ANDROID_SERIAL="YOUR_DEVICE_SERIAL"; node scripts/device-v2-check.mjs   # живая проверка на телефоне (настройки владельца сохраняются)
+npm run ai:probe       # какие модели доступны из вашей сети (доли цента)
+npm run test:live:v2   # все ИИ-модули на реальной модели, платно (~$0,004 на claude-haiku-5.5)
 ```
 
 Результаты — [TEST_REPORT.md](TEST_REPORT.md).

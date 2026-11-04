@@ -57,7 +57,7 @@ async function request<T>(
         ...(accessToken ? { "X-App-Token": accessToken } : {}),
       },
       ...(body ? { body: JSON.stringify(body) } : {}),
-      signal: signal ?? AbortSignal.timeout(65000),
+      signal: signal ?? AbortSignal.timeout(100000),
       cache: "no-store",
     });
   } catch (error) {

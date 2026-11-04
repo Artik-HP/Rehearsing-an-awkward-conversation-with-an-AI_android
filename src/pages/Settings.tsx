@@ -16,6 +16,12 @@ import { isAndroid } from "../lib/native";
 import type { Preferences } from "../lib/preferences";
 import { qualities } from "../lib/audio";
 
+/** Модели, на которых все ИИ-модули прошли живой прогон (scripts/live-ai-v2.ts). */
+export const verifiedModels = [
+  { id: "openai/gpt-6.1-sol", label: "GPT-6.1-sol · по умолчанию" },
+  { id: "anthropic/claude-haiku-5.5", label: "Claude Haiku 5.5 · дешевле всех" },
+  { id: "google/gemini-3.8-flash", label: "Gemini 3.8 Flash" },
+];
 export function Settings({
   prefs,
   update,
@@ -203,6 +209,23 @@ export function Settings({
             Предпочтение: GPT-6.1-sol. Доступность и цена проверяются при
             запросе; автоматической подмены на другую платную модель нет.
           </p>
+          <div className="model-chips" role="group" aria-label="Проверенные модели">
+            <small>
+              Проверены живым прогоном всех ИИ-модулей (4 ноября 2026). Если провайдер недоступен в
+              вашем регионе, выберите другую:
+            </small>
+            {verifiedModels.map((m) => (
+              <button
+                key={m.id}
+                type="button"
+                className={`button subtle ${prefs.model === m.id ? "selected" : ""}`}
+                aria-pressed={prefs.model === m.id}
+                onClick={() => update({ model: m.id })}
+              >
+                {m.label}
+              </button>
+            ))}
+          </div>
           {models.length > 0 && (
             <>
               <label>
@@ -436,7 +459,7 @@ export function Settings({
             </small>
           </section>
           <p className="micro-copy">
-            Репетиция · 2.1.0
+            Репетиция · 2.1.1
             <br />
             Практика общения без оценок личности.
           </p>

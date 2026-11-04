@@ -1,27 +1,63 @@
 /**
- * Типизированные контракты ответов шести ИИ-компонентов.
- * Модель обязана вернуть JSON; ответ проверяется схемой. Если JSON
- * повреждён, шлюз использует безопасный запасной вариант (см. gateway.ts),
- * а не передаёт в интерфейс непроверенные данные.
+ * Типизированные контракты ответов ИИ-модулей.
+ *
+ * Модель обязана вернуть JSON; ответ проверяется схемой. Принцип, проверенный
+ * живыми прогонами на моделях разных провайдеров (gpt-6.1-sol, claude-haiku-5.5,
+ * gemini-3.8-flash): СТРОГО к типам и безопасности, СНИСХОДИТЕЛЬНО к длине.
+ *  - лишние элементы списков и слишком длинные строки обрезаются, а не валят ответ;
+ *  - неизвестное значение перечисления заменяется безопасным по умолчанию;
+ *  - строка вместо объекта-цитаты принимается как цитата;
+ *  - отсутствие обязательных полей или неверный тип по-прежнему отклоняется.
+ * Если JSON повреждён, шлюз использует безопасный запасной вариант (gateway.ts).
  */
 import { z } from "zod";
-import { categories, personaIds, stateDeltaSchema, twistTypes } from "./types.js";
-import type { AIMode } from "./types.js";
+import { categories, personaIds, stateKeys, twistTypes } from "./types.js";
+import type { AIMode, StateKey } from "./types.js";
 
-const text = (max: number) => z.string().trim().min(1).max(max);
-const list = (n: number, max = 400) => z.array(text(max)).max(n).default([]);
+/** Непустая строка; превышение длины обрезается с многоточием. */
+const text = (max: number) =>
+  z
+    .string()
+    .trim()
+    .min(1)
+    .transform((s) => (s.length > max ? `${s.slice(0, max - 1).trimEnd()}…` : s));
+/** Массив, у которого лишние элементы отбрасываются. */
+const capped = <T extends z.ZodType>(item: T, max: number) =>
+  z.array(item).transform((a) => a.slice(0, max));
+const list = (n: number, max = 400) => capped(text(max), n).default([]);
+/** Перечисление с безопасным значением по умолчанию. */
+const oneOf = <const T extends readonly [string, ...string[]]>(values: T, fallback: T[number]) =>
+  z.enum(values).catch(fallback);
+/** Изменения состояния: неизвестные ключи отбрасываются, значения ограничиваются ±30. */
+const stateDelta = z
+  .record(z.string(), z.unknown())
+  .transform((raw) => {
+    const out: Partial<Record<StateKey, number>> = {};
+    for (const k of stateKeys) {
+      const v = Number(raw[k]);
+      if (raw[k] !== undefined && Number.isFinite(v)) out[k] = Math.max(-30, Math.min(30, v));
+    }
+    return out;
+  });
+/** Цитата с пояснением; строку модель иногда присылает без пояснения. */
+const quote = z.union([
+  z.object({ quote: text(300), note: text(400) }),
+  text(300).transform((q) => ({ quote: q, note: "Модель не дала пояснения." })),
+]);
+const quoted = capped(quote, 5).default([]);
 
 /** AI Conversation Simulator — реплика собеседника. */
 export const dialogueOutput = z.object({
   reply: text(1200),
-  stateDelta: stateDeltaSchema.partial().optional(),
+  stateDelta: stateDelta.optional(),
   twist: z
-    .object({ type: z.enum(twistTypes), reason: text(300) })
+    .object({ type: oneOf(twistTypes, "new-argument"), reason: text(300) })
     .nullable()
-    .optional(),
+    .optional()
+    .catch(null),
   newFacts: list(3, 300),
-  end: z.boolean().optional(),
-  safety: z.boolean().optional(),
+  end: z.boolean().optional().catch(undefined),
+  safety: z.boolean().optional().catch(undefined),
 });
 /** AI Communication Coach — короткие советы. */
 export const coachOutput = z.object({
@@ -29,11 +65,10 @@ export const coachOutput = z.object({
   tips: z
     .array(z.object({ title: text(120), why: text(400), example: text(400) }))
     .min(1)
-    .max(4),
-  pauseAdvice: z.string().max(400).optional(),
+    .transform((a) => a.slice(0, 4)),
+  pauseAdvice: z.string().max(2000).optional().catch(undefined).transform((s) => s?.slice(0, 400)),
 });
 /** AI Dialogue Evaluator — подробный разбор (раздел 8 ТЗ). */
-const quoted = z.array(z.object({ quote: text(300), note: text(400) })).max(5).default([]);
 export const evaluateOutput = z.object({
   userWanted: text(400),
   achieved: text(400),
@@ -45,31 +80,43 @@ export const evaluateOutput = z.object({
   justifying: quoted,
   overConceding: quoted,
   harsh: quoted,
-  reactions: z.array(z.object({ quote: text(300), reaction: text(400) })).max(6).default([]),
-  alternatives: z.array(z.object({ instead: text(300), better: text(400) })).max(4).default([]),
-  improvedPhrases: z.array(text(300)).min(1).max(3),
-  limits: z.string().max(400).optional(),
+  reactions: capped(
+    z.union([
+      z.object({ quote: text(300), reaction: text(400) }),
+      text(300).transform((q) => ({ quote: q, reaction: "—" })),
+    ]),
+    6,
+  ).default([]),
+  alternatives: capped(z.object({ instead: text(300), better: text(400) }), 4).default([]),
+  improvedPhrases: z
+    .array(text(300))
+    .min(1)
+    .transform((a) => a.slice(0, 3)),
+  limits: z.string().optional().catch(undefined).transform((s) => s?.slice(0, 400)),
 });
 /** AI Response Rewriter — три версии фразы. */
 export const rewriteOutput = z.object({
   soft: text(500),
   neutral: text(500),
   confident: text(500),
-  note: z.string().max(400).optional(),
+  note: z.string().optional().catch(undefined).transform((s) => s?.slice(0, 400)),
 });
 /** AI Scenario Generator — семя сценария (структуру графа строит код). */
 export const scenarioOutput = z.object({
   title: text(100),
-  category: z.enum(categories),
+  category: oneOf(categories, "Просьбы, отказы и границы"),
   role: text(120),
-  persona: z.enum(personaIds),
+  persona: oneOf(personaIds, "kind-disagreeing"),
   context: text(1500),
   goal: text(400),
   counterpartGoal: text(400),
   contradictions: list(4),
   assumptions: list(4),
   opening: text(400),
-  openings: z.tuple([text(400), text(400), text(400)]),
+  // Некоторые модели присылают объект {ясная, эмпатичная, слабая} — берём значения по порядку.
+  openings: z
+    .preprocess((v) => (v && typeof v === "object" && !Array.isArray(v) ? Object.values(v) : v), z.array(text(400)).min(3))
+    .transform((a) => [a[0], a[1], a[2]] as [string, string, string]),
   calm: text(400),
   guilt: text(400),
   pressure: text(400),
@@ -78,39 +125,43 @@ export const scenarioOutput = z.object({
   objection: text(400),
   memory: text(400),
   twist: text(400),
-  twistType: z.enum(twistTypes),
+  twistType: oneOf(twistTypes, "counter-condition"),
   partial: text(400),
   firm: text(400),
   compromise: text(400),
   close: text(400),
 });
+/** AI Scenario Validator — проверка реалистичности и безопасности. */
+export const validateOutput = z.object({
+  ok: z.boolean(),
+  issues: capped(z.object({ severity: oneOf(["info", "warning", "error"] as const, "warning"), text: text(400) }), 8).default([]),
+  suggestions: list(5),
+});
 /** AI Reply Suggester — варианты следующей реплики пользователя. */
 export const suggestStyles = ["ясно", "мягко", "эмпатично", "вопрос", "компромисс", "граница", "пауза"] as const;
 export const suggestOutput = z.object({
   options: z
-    .array(z.object({ text: text(300), style: z.enum(suggestStyles), why: text(200) }))
+    .array(z.object({ text: text(300), style: oneOf(suggestStyles, "ясно"), why: text(200) }))
     .min(2)
-    .max(4),
+    .transform((a) => a.slice(0, 4)),
 });
 /** AI Scenario Ideas — идеи новых ситуаций. */
 export const ideasOutput = z.object({
   ideas: z
-    .array(z.object({ title: text(100), description: text(400), category: z.enum(categories), persona: z.enum(personaIds) }))
+    .array(
+      z.object({
+        title: text(100),
+        description: text(400),
+        category: oneOf(categories, "Просьбы, отказы и границы"),
+        persona: oneOf(personaIds, "kind-disagreeing"),
+      }),
+    )
     .min(1)
-    .max(6),
+    .transform((a) => a.slice(0, 6)),
 });
 /** AI Drill Line — новая реплика давления для микротренировки. */
 export const drillLineKinds = ["guilt", "pressure", "objection", "twist", "memory", "ultimatum", "doubt", "deflect"] as const;
-export const drillOutput = z.object({ line: text(400), kind: z.enum(drillLineKinds), hint: text(200) });
-/** AI Scenario Validator — проверка реалистичности и безопасности. */
-export const validateOutput = z.object({
-  ok: z.boolean(),
-  issues: z
-    .array(z.object({ severity: z.enum(["info", "warning", "error"]), text: text(400) }))
-    .max(8)
-    .default([]),
-  suggestions: list(5),
-});
+export const drillOutput = z.object({ line: text(400), kind: oneOf(drillLineKinds, "pressure"), hint: text(200) });
 
 export const outputSchemas = {
   dialogue: dialogueOutput,
@@ -134,17 +185,17 @@ export type SuggestOutput = z.infer<typeof suggestOutput>;
 export type IdeasOutput = z.infer<typeof ideasOutput>;
 export type DrillOutput = z.infer<typeof drillOutput>;
 
-/** Лимит ответа по модулю: длинный разбор и генерация требуют больше токенов. */
+/** Лимит ответа по модулю (с запасом на многословный русский JSON — живой замер). */
 export const maxTokensFor: Record<AIMode, number> = {
   dialogue: 450,
-  coach: 700,
+  coach: 900,
   alternatives: 450,
   rewrite: 450,
-  evaluate: 1400,
-  scenario: 1600,
-  validate: 600,
-  suggest: 500,
-  ideas: 800,
+  evaluate: 2000,
+  scenario: 2600,
+  validate: 900,
+  suggest: 600,
+  ideas: 900,
   drill: 300,
 };
 

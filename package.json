@@ -1,7 +1,7 @@
 {
   "name": "rehearsal",
   "private": true,
-  "version": "2.1.0",
+  "version": "2.1.1",
   "type": "module",
   "scripts": {
     "dev": "concurrently -k -n api,web \"tsx watch server/index.ts\" \"vite --host 127.0.0.1\"",
@@ -17,7 +17,10 @@
     "android:sync": "npm run build && cap sync android",
     "android:open": "cap open android",
     "test:live": "node scripts/smoke-ai.mjs",
-    "scenarios": "tsx scripts/generate-scenarios.ts"
+    "scenarios": "tsx scripts/generate-scenarios.ts",
+    "test:live:v2": "tsx scripts/live-ai-v2.ts",
+    "ai:catalog": "tsx scripts/ai-catalog-check.ts",
+    "ai:probe": "tsx scripts/ai-probe-models.ts"
   },
   "dependencies": {
     "@capacitor/android": "^8.6.0",

@@ -2940,3 +2940,6 @@ footer {
 .ideas summary { cursor: pointer; display: flex; gap: 6px; align-items: center; font-weight: 600; font-size: 13px; }
 .stress-steps { list-style: none; padding: 0; display: grid; gap: 10px; }
 .message.user.warn { border: 1px solid var(--danger); }
+.model-chips { display: flex; flex-wrap: wrap; gap: 6px; align-items: center; margin: 8px 0; }
+.model-chips small { flex-basis: 100%; color: var(--muted); font-size: 11px; }
+.model-chips .selected { outline: 2px solid var(--green); }

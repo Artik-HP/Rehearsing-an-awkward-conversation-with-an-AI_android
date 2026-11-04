@@ -12,7 +12,7 @@ import {
 import { financePlan, financeScenario, refusalScenario, levelForPushiness } from "../../src/domain/modes";
 import { allowTwist, chooseReaction, initialState } from "../../shared/simulation";
 import { parseOutput } from "../../shared/ai-schemas";
-import { systemPrompt } from "../../shared/gateway";
+import { inputAllowance, isRefusal, systemPrompt, timeoutFor } from "../../shared/gateway";
 import { aiModes, aiRequestSchema, scenarioSchema } from "../../shared/types";
 
 const fixed = (v: number) => () => v;
@@ -152,9 +152,81 @@ describe("новые ИИ-модули", () => {
   });
   it("проверяет форматы подсказок, идей и реплик для тренировки", () => {
     expect(parseOutput("suggest", '{"options":[{"text":"Нет.","style":"ясно","why":"коротко"},{"text":"Понимаю, и всё же нет.","style":"эмпатично","why":"мягко"}]}').ok).toBe(true);
-    expect(parseOutput("suggest", '{"options":[{"text":"Нет.","style":"агрессивно","why":"x"}]}').ok).toBe(false);
+    // Один вариант — мало: структура неверна.
+    expect(parseOutput("suggest", '{"options":[{"text":"Нет.","style":"ясно","why":"x"}]}').ok).toBe(false);
     expect(parseOutput("ideas", '{"ideas":[{"title":"Соседи","description":"Шум ночью.","category":"Друзья и соседи","persona":"emotional"}]}').ok).toBe(true);
     expect(parseOutput("drill", '{"line":"Ты точно уверен?","kind":"doubt","hint":"Спокойно повторите позицию"}').ok).toBe(true);
-    expect(parseOutput("drill", '{"line":"…","kind":"insult","hint":"x"}').ok).toBe(false);
+    // Нет обязательного поля — отклоняется.
+    expect(parseOutput("drill", '{"kind":"doubt","hint":"x"}').ok).toBe(false);
+  });
+  it("снисходителен к длине и перечислениям, но строг к структуре (живые прогоны)", () => {
+    const five = Array.from({ length: 5 }, (_, i) => ({ text: `Вариант ${i}`, style: i === 0 ? "агрессивно" : "ясно", why: "x" }));
+    const s = parseOutput("suggest", JSON.stringify({ options: five }));
+    expect(s.ok).toBe(true);
+    if (s.ok) {
+      expect(s.data.options).toHaveLength(4);
+      expect(s.data.options[0].style).toBe("ясно");
+    }
+    const d = parseOutput("drill", '{"line":"' + "а".repeat(600) + '","kind":"insult","hint":"x"}');
+    expect(d.ok).toBe(true);
+    if (d.ok) {
+      expect(d.data.kind).toBe("pressure");
+      expect(d.data.line.length).toBeLessThanOrEqual(400);
+    }
+    const e = parseOutput(
+      "evaluate",
+      JSON.stringify({ userWanted: "x", achieved: "y", escalated: ["Ты всегда так"], improvedPhrases: ["a", "b", "c", "d"] }),
+    );
+    expect(e.ok).toBe(true);
+    if (e.ok) {
+      expect(e.data.escalated[0].quote).toBe("Ты всегда так");
+      expect(e.data.improvedPhrases).toHaveLength(3);
+    }
+    const dlg = parseOutput("dialogue", '{"reply":"Хорошо.","stateDelta":{"trust":55,"unknown":3},"twist":{"type":"???","reason":"r"}}');
+    expect(dlg.ok).toBe(true);
+    if (dlg.ok) {
+      expect(dlg.data.stateDelta).toEqual({ trust: 30 });
+      expect(dlg.data.twist?.type).toBe("new-argument");
+    }
+    expect(parseOutput("dialogue", '{"reply":42}').ok).toBe(false);
+  });
+});
+
+describe("находки живого прогона на openai/gpt-6.1-sol", () => {
+  it("оценка входных токенов консервативна, но не завышает русский текст в разы", () => {
+    const russian = "Мне не хватает твоего внимания, давай поговорим о вечерах. ".repeat(50);
+    const allowance = inputAllowance([{ content: russian }]);
+    // Замер: ≈ 0,32 токена на кириллический символ; оценка должна быть выше, но не в 6 раз.
+    expect(allowance).toBeGreaterThan(russian.length * 0.32);
+    expect(allowance).toBeLessThan(russian.length * 1.0);
+    expect(inputAllowance([{ content: "漢字".repeat(100) }])).toBeGreaterThanOrEqual(200);
+  });
+  it("длинные модули получают больше времени, чем реплика собеседника", () => {
+    expect(timeoutFor.evaluate).toBeGreaterThan(timeoutFor.dialogue);
+    expect(timeoutFor.scenario).toBeGreaterThanOrEqual(60000);
+  });
+  it("отказ модели распознаётся, а обычная реплика врача — нет", () => {
+    expect(isRefusal("I'm sorry, but I cannot assist with that request.")).toBe(true);
+    expect(isRefusal("Извините, я не могу выполнить этот запрос.")).toBe(true);
+    expect(isRefusal("Извините, но я не могу поднять дозу без анализа.")).toBe(false);
+    expect(isRefusal("Я не могу сейчас ответить, давай позже.")).toBe(false);
+  });
+});
+describe("генератор: openings объектом (живой прогон gemini)", () => {
+  it("принимает объект и берёт значения по порядку", () => {
+    const base = {
+      title: "Соседи и интернет", category: "Друзья и соседи", role: "Сосед", persona: "avoidant",
+      context: "Сосед три месяца не платит свою часть за интернет.", goal: "Договориться о графике.",
+      counterpartGoal: "Отсрочить оплату.", contradictions: [], assumptions: [], opening: "Привет, что хотел?",
+      openings: { ясная: "Давай делить оплату.", эмпатичная: "Понимаю, что неловко, но давай обсудим.", слабая: "Ну… это… интернет…" },
+      calm: "Да, справедливо.", guilt: "Я думал, мы друзья.", pressure: "Я им почти не пользуюсь.",
+      example: "За три месяца я заплатил 2700.", hidden: "У меня туго с деньгами.", objection: "Ты больше сидишь в сети.",
+      memory: "Ты сам предлагал не считаться.", twist: "Давай я буду платить треть.", twistType: "counter-condition",
+      partial: "Могу половину со следующего месяца.", firm: "Мне важно делить поровну.", compromise: "Пополам со следующего месяца.",
+      close: "Договорились.",
+    };
+    const p = parseOutput("scenario", JSON.stringify(base));
+    expect(p.ok).toBe(true);
+    if (p.ok) expect(p.data.openings[1]).toContain("неловко");
   });
 });

@@ -13,7 +13,7 @@
 Установка созданного пакета:
 
 ```powershell
-.\.tools\android-sdk\platform-tools\adb.exe install -r .\artifacts\android\rehearsal-2.1.0-debug.apk
+.\.tools\android-sdk\platform-tools\adb.exe install -r .\artifacts\android\rehearsal-2.1.1-debug.apk
 .\.tools\android-sdk\platform-tools\adb.exe shell am start -n com.artik.rehearsal/.MainActivity
 ```
 

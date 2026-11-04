@@ -96,17 +96,17 @@ export function systemPrompt(input: AIRequest): string {
         .join("\n");
       break;
     case "coach":
-      mode = `Ты тренер ассертивной коммуникации. Стиль: ${input.style === "supportive" ? "поддерживающий" : input.style === "strict" ? "прямой и конструктивный без обесценивания" : "нейтральный"}. Разбери только предоставленный текст, опирайся на цитаты, назови ограничения разбора, предложи 2–3 конкретных улучшения. Если уместно, посоветуй паузу. Формат: {"summary":"до 80 слов","tips":[{"title":"…","why":"…","example":"готовая фраза"}],"pauseAdvice":"…"}`;
+      mode = `Ты тренер ассертивной коммуникации. Стиль: ${input.style === "supportive" ? "поддерживающий" : input.style === "strict" ? "прямой и конструктивный без обесценивания" : "нейтральный"}. Разбери только предоставленный текст, опирайся на цитаты, назови ограничения разбора, предложи 2–3 конкретных улучшения. Если уместно, посоветуй паузу. Будь краток: summary до 60 слов, каждый совет до 25 слов. Формат: {"summary":"до 80 слов","tips":[{"title":"…","why":"…","example":"готовая фраза"}],"pauseAdvice":"…"}`;
       break;
     case "evaluate":
-      mode = `Ты оценщик учебного диалога. Собеседник — симуляция: не утверждай, что знаешь намерения реального человека, и не оценивай личность пользователя. Строго раздели наблюдаемые факты (что сказано, цитаты) и вероятные интерпретации (формулируй со словами «возможно», «похоже»). Отметь, где пользователь начинал оправдываться, где чрезмерно уступал, где был без нужды жёстким, где возникло непонимание, какие фразы помогли, какие могли усилить конфликт, как собеседник реагировал на ключевые реплики, и предложи ровно 3 улучшенные фразы. Формат: {"userWanted":"…","achieved":"что удалось внутри симуляции","facts":["…"],"interpretations":["…"],"misunderstandings":["…"],"helped":[{"quote":"…","note":"…"}],"escalated":[…],"justifying":[…],"overConceding":[…],"harsh":[…],"reactions":[{"quote":"реплика пользователя","reaction":"как отреагировал собеседник"}],"alternatives":[{"instead":"…","better":"…"}],"improvedPhrases":["…","…","…"],"limits":"ограничения разбора"}`;
+      mode = `Ты оценщик учебного диалога. Собеседник — симуляция: не утверждай, что знаешь намерения реального человека, и не оценивай личность пользователя. Строго раздели наблюдаемые факты (что сказано, цитаты) и вероятные интерпретации (формулируй со словами «возможно», «похоже»). Отметь, где пользователь начинал оправдываться, где чрезмерно уступал, где был без нужды жёстким, где возникло непонимание, какие фразы помогли, какие могли усилить конфликт, как собеседник реагировал на ключевые реплики, и предложи ровно 3 улучшенные фразы. Будь краток: в каждом списке не больше 3 пунктов, каждый пункт до 20 слов, цитаты до 15 слов. Формат: {"userWanted":"…","achieved":"что удалось внутри симуляции","facts":["…"],"interpretations":["…"],"misunderstandings":["…"],"helped":[{"quote":"…","note":"…"}],"escalated":[{"quote":"…","note":"…"}],"justifying":[{"quote":"…","note":"…"}],"overConceding":[{"quote":"…","note":"…"}],"harsh":[{"quote":"…","note":"…"}],"reactions":[{"quote":"реплика пользователя","reaction":"как отреагировал собеседник"}],"alternatives":[{"instead":"…","better":"…"}],"improvedPhrases":["…","…","…"],"limits":"ограничения разбора"}`;
       break;
     case "scenario":
-      mode = `Ты генератор учебных сценариев сложного разговора. Преобразуй описание пользователя (последняя реплика) в сценарий: определи участников, цель пользователя, основные противоречия и возможные реакции. Не додумывай биографию, характер и мотивы реального собеседника как установленные факты: всё, чего нет в описании, перечисли в assumptions как допущения и делай реплики типовыми. persona — один из: ${personas.map((p) => `${p.id} (${p.label})`).join(", ")}. category — одна из: ${categories.join(", ")}. Каждая реплика до 40 слов. opening — первая реплика собеседника; openings — три первые фразы пользователя: ясная, эмпатичная и «слабая» с оправданиями; calm — спокойное принятие; guilt — давление чувством вины; pressure — настойчивое давление; example — конкретный пример от пользователя; hidden — собеседник раскрывает возможный скрытый интерес или страх; objection — новый аргумент; memory — собеседник вспоминает прошлый эпизод; twist — логичный неожиданный поворот; twistType — один из ${twistTypes.join(", ")}; partial — частичное согласие собеседника; firm — твёрдое повторение позиции пользователем; compromise — компромисс пользователя; close — завершающая фраза пользователя. Не создавай сценарии с насилием, унижением, сексуальным контентом с несовершеннолетними или планированием вреда; медицинские темы — только как коммуникация. Формат — JSON со всеми полями: title, category, role, persona, context, goal, counterpartGoal, contradictions, assumptions, opening, openings, calm, guilt, pressure, example, hidden, objection, memory, twist, twistType, partial, firm, compromise, close.`;
+      mode = `Ты генератор учебных сценариев сложного разговора. Преобразуй описание пользователя (последняя реплика) в сценарий: определи участников, цель пользователя, основные противоречия и возможные реакции. Не додумывай биографию, характер и мотивы реального собеседника как установленные факты: всё, чего нет в описании, перечисли в assumptions как допущения и делай реплики типовыми. persona — один из: ${personas.map((p) => `${p.id} (${p.label})`).join(", ")}. category — одна из: ${categories.join(", ")}. Каждая реплика до 40 слов. opening — первая реплика собеседника; openings — три первые фразы пользователя: ясная, эмпатичная и «слабая» с оправданиями; calm — спокойное принятие; guilt — давление чувством вины; pressure — настойчивое давление; example — конкретный пример от пользователя; hidden — собеседник раскрывает возможный скрытый интерес или страх; objection — новый аргумент; memory — собеседник вспоминает прошлый эпизод; twist — логичный неожиданный поворот; twistType — один из ${twistTypes.join(", ")}; partial — частичное согласие собеседника; firm — твёрдое повторение позиции пользователем; compromise — компромисс пользователя; close — завершающая фраза пользователя. Каждая реплика — до 25 слов; contradictions и assumptions — до 3 пунктов по 12 слов. Не создавай сценарии с насилием, унижением, сексуальным контентом с несовершеннолетними или планированием вреда; медицинские темы — только как коммуникация. Формат — JSON-объект со всеми полями; openings — массив ровно из трёх строк ["ясная","эмпатичная","слабая"], contradictions и assumptions — массивы строк. Поля: title, category, role, persona, context, goal, counterpartGoal, contradictions, assumptions, opening, openings, calm, guilt, pressure, example, hidden, objection, memory, twist, twistType, partial, firm, compromise, close.`;
       break;
     case "validate":
       mode =
-        'Ты проверяешь учебный сценарий сложного разговора (последняя реплика). Оцени реалистичность, согласованность реплик, отсутствие карикатурного злодея, безопасность, отсутствие медицинских советов и выдуманных фактов о реальных людях. Формат: {"ok":true|false,"issues":[{"severity":"info|warning|error","text":"…"}],"suggestions":["…"]}';
+        'Ты проверяешь учебный сценарий сложного разговора (последняя реплика). Оцени реалистичность, согласованность реплик, отсутствие карикатурного злодея, безопасность, отсутствие медицинских советов и выдуманных фактов о реальных людях. Не больше 5 замечаний по 20 слов. Формат: {"ok":true|false,"issues":[{"severity":"info|warning|error","text":"…"}],"suggestions":["…"]}';
       break;
     case "suggest":
       mode =
@@ -147,6 +147,8 @@ interface Options {
   dailyBudgetUsd?: number;
   sleep?: (ms: number) => Promise<void>;
   timeoutMs?: number;
+  /** Только для диагностики (живые тесты): сырой ответ, не прошедший схему. */
+  onInvalid?: (mode: string, raw: string) => void;
 }
 export function createGateway(options: Options = {}) {
   const fetcher = options.fetcher ?? fetch;
@@ -175,6 +177,7 @@ export function createGateway(options: Options = {}) {
     path: string,
     key: string,
     body?: unknown,
+    timeoutMs = options.timeoutMs ?? 25000,
   ): Promise<unknown> {
     for (let attempt = 0; attempt < 3; attempt++) {
       let response: Response;
@@ -187,7 +190,7 @@ export function createGateway(options: Options = {}) {
             ...(body ? { "Content-Type": "application/json" } : {}),
           },
           ...(body ? { body: JSON.stringify(body) } : {}),
-          signal: AbortSignal.timeout(options.timeoutMs ?? 25000),
+          signal: AbortSignal.timeout(timeoutMs),
           redirect: "error",
         });
         json = await response.json();
@@ -224,7 +227,11 @@ export function createGateway(options: Options = {}) {
       )
         throw new AIError(
           Number(status) >= 400 && Number(status) <= 599 ? Number(status) : 502,
-          errorMessage(Number(status)),
+          // Региональное ограничение провайдера модели (найдено живым прогоном):
+          // пользователю нужен понятный выход — другая модель или автономный режим.
+          (json?.error?.metadata ?? nested?.metadata)?.provider_code === "unsupported_country_region_territory"
+            ? "Провайдер выбранной модели недоступен в вашем регионе. Выберите в настройках модель другого провайдера или продолжите автономно."
+            : errorMessage(Number(status)),
         );
       await sleep(retryMs);
     }
@@ -289,11 +296,7 @@ export function createGateway(options: Options = {}) {
       { role: "system", content: systemPrompt(input) },
       ...input.messages,
     ];
-    // UTF-8 byte length is a conservative input-token allowance, not a tokenizer.
-    const tokenAllowance = messages.reduce(
-      (n, m) => n + new TextEncoder().encode(m.content).length + 16,
-      64,
-    );
+    const tokenAllowance = inputAllowance(messages);
     const maxTokens = maxTokensFor[input.mode];
     if (tokenAllowance + maxTokens > model.context)
       throw new AIError(
@@ -306,7 +309,9 @@ export function createGateway(options: Options = {}) {
         400,
         "Нет полных цен модели. Для контроля расходов выберите модель с известными ценами.",
       );
-    const reservation = estimate * 3;
+    // Первая попытка резервируется полностью, два возможных повтора — только входом:
+    // повторяются лишь 429/5xx, после которых выход модели не тарифицируется.
+    const reservation = estimate + RETRY_INPUT_RESERVE * (estimateCost(model, tokenAllowance, 0) ?? 0);
     if (reservation > (options.maxRequestUsd ?? 0.05))
       throw new AIError(
         400,
@@ -333,26 +338,47 @@ export function createGateway(options: Options = {}) {
     inFlight++;
     sessions.set(input.sessionId, (sessions.get(input.sessionId) ?? 0) + 1);
     try {
-      const json = (await call("/chat/completions", key, {
-        model: model.id,
-        messages,
-        max_tokens: maxTokens,
-        stream: false,
-        response_format: { type: "json_object" },
-        provider: { data_collection: "deny" },
-      })) as any;
+      const json = (await call(
+        "/chat/completions",
+        key,
+        {
+          model: model.id,
+          messages,
+          max_tokens: maxTokens,
+          stream: false,
+          response_format: { type: "json_object" },
+          // Скрытые рассуждения «думающих» моделей тратят тот же max_tokens и обрывают
+          // JSON (живой замер: gemini-3.8-flash — 286 из 296 токенов). effort: "low"
+          // работает и там, где рассуждения нельзя отключить совсем.
+          reasoning: { effort: "low" },
+          provider: { data_collection: "deny" },
+        },
+        timeoutFor[input.mode],
+      )) as any;
       const text = json?.choices?.[0]?.message?.content;
+      const truncated = json?.choices?.[0]?.finish_reason === "length";
       if (typeof text !== "string" || !text.trim())
         throw new AIError(
           502,
-          "Модель не вернула текст. Попробуйте другую модель или автономный режим.",
+          truncated
+            ? "Модель исчерпала лимит длины, не закончив ответ. Попробуйте ещё раз или выберите другую модель."
+            : "Модель не вернула текст. Попробуйте другую модель или автономный режим.",
         );
       const count = (n: unknown) =>
         typeof n === "number" && Number.isFinite(n) && n >= 0 ? n : null;
       const promptTokens = count(json.usage?.prompt_tokens),
         completionTokens = count(json.usage?.completion_tokens);
       const chargedCost = count(json.usage?.cost);
+      const usageCost =
+        promptTokens !== null && completionTokens !== null
+          ? estimateCost(model, promptTokens, completionTokens)
+          : null;
+      // Резерв заменяется фактической стоимостью: иначе дневной бюджет заполнялся бы
+      // «призрачными» резервами (найдено живым прогоном: лимит срабатывал при $0,03 расхода).
+      const actual = chargedCost ?? usageCost;
+      if (actual !== null) spent = Math.max(0, spent - reservation + actual);
       const parsedOutput = parseOutput(input.mode, text);
+      if (!parsedOutput.ok) options.onInvalid?.(input.mode, text);
       let shown = text.slice(0, 8000);
       if (parsedOutput.ok) shown = textOf(input.mode, parsedOutput.data);
       else if (input.mode === "dialogue") {
@@ -360,17 +386,25 @@ export function createGateway(options: Options = {}) {
         // но никогда не показываем сырой JSON.
         if (/^\s*[{[]/.test(text))
           throw new AIError(502, "Модель вернула повреждённый ответ. Повторите реплику или продолжите автономно.");
+        // Отказ модели не должен звучать как реплика персонажа (найдено живым прогоном).
+        if (isRefusal(text))
+          throw new AIError(
+            422,
+            "Модель отказалась отвечать на эту реплику. Переформулируйте её или продолжите автономно.",
+          );
         shown = text.slice(0, 1200);
       } else if (["scenario", "validate"].includes(input.mode))
-        throw new AIError(502, "Модель вернула ответ без нужной структуры. Попробуйте ещё раз или другую модель.");
+        throw new AIError(
+          502,
+          truncated
+            ? "Ответ модели оборвался по лимиту длины. Попробуйте ещё раз или выберите другую модель."
+            : "Модель вернула ответ без нужной структуры. Попробуйте ещё раз или другую модель.",
+        );
       return {
         text: shown,
         ...(parsedOutput.ok ? { data: parsedOutput.data } : { fallback: true }),
         model: model.id,
-        estimatedCost:
-          promptTokens !== null && completionTokens !== null
-            ? estimateCost(model, promptTokens, completionTokens)
-            : null,
+        estimatedCost: usageCost,
         chargedCost,
         promptTokens,
         completionTokens,
@@ -408,4 +442,36 @@ export function textOf(mode: AIRequest["mode"], data: any): string {
     default:
       return `Мягко: ${data.soft}\nНейтрально: ${data.neutral}\nУверенно: ${data.confident}${data.note ? `\n${data.note}` : ""}`;
   }
+}
+/**
+ * Консервативная оценка входных токенов (не токенизатор): треть длины UTF-8 в байтах.
+ * Живой замер на openai/gpt-6.1-sol: для русского текста это ≈ 2× от фактического
+ * числа токенов; прежняя оценка «1 байт = 1 токен» завышала в ≈ 6 раз и блокировала
+ * запросы лимитом расходов. Для CJK и эмодзи даёт ≈ 1 токен на символ.
+ */
+export function inputAllowance(messages: { content: string }[]): number {
+  return messages.reduce((n, m) => n + Math.ceil(new TextEncoder().encode(m.content).length / 3) + 8, 32);
+}
+/**
+ * Резерв на повторы: первая попытка резервируется полностью, а для двух возможных
+ * повторов — только вход. Повторяются лишь 429/500/502/503, после которых выход
+ * модели не тарифицируется.
+ */
+export const RETRY_INPUT_RESERVE = 2;
+/** Таймаут ожидания ответа по модулю, мс: длинный разбор и генерация идут дольше. */
+export const timeoutFor: Record<AIRequest["mode"], number> = {
+  dialogue: 30000,
+  rewrite: 30000,
+  alternatives: 30000,
+  suggest: 30000,
+  drill: 30000,
+  coach: 45000,
+  ideas: 45000,
+  validate: 45000,
+  evaluate: 80000,
+  scenario: 80000,
+};
+/** Типичные формулировки отказа моделей (англ./рус.). */
+export function isRefusal(text: string): boolean {
+  return /^\s*(I'?m sorry|I am sorry|I can(no|')t (help|assist)|I'?m unable|Sorry, (but )?I can|(Извините,\s*)?(но\s*)?я не могу (помочь с этим запросом|выполнить (этот|ваш) запрос))/i.test(text.trim().slice(0, 120));
 }

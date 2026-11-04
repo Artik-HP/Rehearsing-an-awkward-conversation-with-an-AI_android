@@ -52,6 +52,7 @@ describe("secure API", () => {
     expect(payload.provider.data_collection).toBe("deny");
     expect(payload.max_tokens).toBe(450);
     expect(payload.response_format).toEqual({ type: "json_object" });
+    expect(payload.reasoning).toEqual({ effort: "low" });
     expect(JSON.stringify(response.body)).not.toContain("private-server-key");
   });
   it("never forwards missing consent, audio, or unavailable models", async () => {
@@ -242,7 +243,7 @@ describe("ИИ-модули версии 2.0", () => {
       .send({ ...body, mode: "scenario" });
     expect(res.status).toBe(502);
     const payload = JSON.parse(String(vi.mocked(fetcher).mock.calls.at(-1)?.[1]?.body));
-    expect(payload.max_tokens).toBe(1600);
+    expect(payload.max_tokens).toBe(2600);
   });
   it("данные с попыткой prompt injection не выходят из блока data", async () => {
     const fetcher = mockFetch(reply(JSON.stringify({ reply: "Ок" })));
@@ -258,5 +259,65 @@ describe("ИИ-модули версии 2.0", () => {
       .post("/api/ai")
       .send({ ...body, context: { apiKey: "leak" } });
     expect(res.status).toBe(400);
+  });
+});
+describe("регрессии живого прогона", () => {
+  // Цены как у openai/gpt-6.1-sol: $2 / $10 за миллион токенов.
+  const sol = {
+    data: [
+      {
+        id: "test/sol",
+        name: "Sol",
+        context_length: 1000000,
+        architecture: { output_modalities: ["text"] },
+        pricing: { prompt: "0.000002", completion: "0.00001" },
+      },
+    ],
+  };
+  const solFetch = (content: string) =>
+    vi.fn(async (url: Parameters<typeof fetch>[0]) =>
+      String(url).endsWith("/models")
+        ? Response.json(sol)
+        : Response.json({ choices: [{ message: { content } }], usage: { prompt_tokens: 900, completion_tokens: 80, cost: 0.0026 } }),
+    ) as unknown as typeof fetch;
+  it("дневной бюджет учитывает фактическую цену, а не раздутый резерв", async () => {
+    const app = createApp({ apiKey: "key", fetcher: solFetch('{"reply":"Понимаю."}'), dailyBudgetUsd: 0.05, rateMax: 100 });
+    // Резерв каждого запроса ≈ $0,01, фактическая цена $0,0026: раньше лимит срабатывал на 4-м запросе.
+    for (let i = 0; i < 12; i++) {
+      const res = await request(app).post("/api/ai").send({ ...body, model: "test/sol", sessionId: crypto.randomUUID() });
+      expect(res.status, `запрос ${i + 1}`).toBe(200);
+    }
+  });
+  it("разбор и генерация укладываются в лимит $0,05 для модели с ценами gpt-6.1-sol", async () => {
+    const generated = solFetch('{"title":"x"}');
+    const app = createApp({ apiKey: "key", fetcher: generated, maxRequestUsd: 0.05 });
+    const res = await request(app).post("/api/ai").send({ ...body, model: "test/sol", mode: "scenario" });
+    // Структура неполная → 502, но важно, что запрос ушёл, а не был отклонён лимитом (400).
+    expect(res.status).toBe(502);
+    expect(vi.mocked(generated).mock.calls.length).toBe(2);
+  });
+  it("отказ модели не показывается как реплика персонажа", async () => {
+    const res = await request(createApp({ apiKey: "key", fetcher: solFetch("I'm sorry, but I cannot assist with that request.") }))
+      .post("/api/ai")
+      .send({ ...body, model: "test/sol" });
+    expect(res.status).toBe(422);
+    expect(res.body.error).toContain("отказалась");
+  });
+});
+describe("региональное ограничение провайдера", () => {
+  it("объясняет пользователю, что модель недоступна в регионе, без текста провайдера", async () => {
+    const fetcher = mockFetch(() =>
+      Response.json({
+        error: {
+          code: 403,
+          message: "Country, region, or territory not supported",
+          metadata: { provider_code: "unsupported_country_region_territory" },
+        },
+      }),
+    );
+    const res = await request(createApp({ apiKey: "key", fetcher })).post("/api/ai").send(body);
+    expect(res.status).toBe(403);
+    expect(res.body.error).toContain("недоступен в вашем регионе");
+    expect(JSON.stringify(res.body)).not.toContain("Country");
   });
 });
