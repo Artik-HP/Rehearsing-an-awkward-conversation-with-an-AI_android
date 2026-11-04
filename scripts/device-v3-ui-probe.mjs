@@ -32,6 +32,8 @@ try {
   await page.getByLabel("Поиск сценариев").fill("Отношения 3.0");
   await page.locator(".scenario-card").first().waitFor();
   const batchCards = await page.locator(".scenario-card").count();
+  await page.locator(".scenario-card").first().scrollIntoViewIfNeeded();
+  await page.screenshot({ path: "artifacts/audit-v3/device-v3-catalog.png" });
   const result = {
     opened: true,
     openMs: opened,
