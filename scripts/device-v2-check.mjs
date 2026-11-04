@@ -114,18 +114,24 @@ try {
   if (speech.onDeviceRecognition) {
     // Без речи у микрофона локальный распознаватель должен завершиться понятной ошибкой,
     // а не зависнуть и не уйти в облако.
-    const recognition = await page.evaluate(() =>
-      Promise.race([
-        window.Capacitor.Plugins.RehearsalNative.recognize().then(
-          (r) => ({ ok: true, text: r.text }),
-          (e) => ({ ok: false, message: String(e?.message ?? e) }),
-        ),
-        new Promise((r) => setTimeout(() => r({ ok: false, message: "timeout" }), 20000)),
-      ]),
-    );
-    await page.evaluate(() => window.Capacitor.Plugins.RehearsalNative.stopRecognition());
-    if (recognition.message === "timeout") throw new Error("Локальное распознавание не ответило за 20 секунд");
-    pass("native-on-device-recognition-runs", recognition);
+    // Два запуска подряд: второй не должен получить запоздалое событие первого сеанса.
+    const attempts = [];
+    for (let i = 0; i < 2; i++) {
+      const started = Date.now();
+      const recognition = await page.evaluate(() =>
+        Promise.race([
+          window.Capacitor.Plugins.RehearsalNative.recognize().then(
+            (r) => ({ ok: true, text: r.text }),
+            (e) => ({ ok: false, message: String(e?.message ?? e) }),
+          ),
+          new Promise((r) => setTimeout(() => r({ ok: false, message: "timeout" }), 20000)),
+        ]),
+      );
+      attempts.push({ ...recognition, ms: Date.now() - started });
+      if (recognition.message === "timeout") throw new Error("Локальное распознавание не ответило за 20 секунд");
+      if (/код 11|занята/.test(recognition.message ?? "")) throw new Error(`Сеанс ${i + 1} получил чужое событие: ${recognition.message}`);
+    }
+    pass("native-on-device-recognition-twice", { attempts });
   }
   await page.goto("https://localhost/#settings");
   await expect(page.getByRole("heading", { name: "Тренировка и голос" })).toBeVisible();

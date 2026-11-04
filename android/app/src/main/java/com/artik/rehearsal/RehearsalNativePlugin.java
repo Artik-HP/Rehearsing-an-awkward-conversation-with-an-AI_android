@@ -67,6 +67,7 @@ public class RehearsalNativePlugin extends Plugin {
     private final Map<String, PluginCall> speaking = new ConcurrentHashMap<>();
     private SpeechRecognizer recognizer;
     private PluginCall recognizeCall;
+    private final android.os.Handler mainHandler = new android.os.Handler(android.os.Looper.getMainLooper());
 
     private boolean onDeviceRecognition() {
         return Build.VERSION.SDK_INT >= 31 && SpeechRecognizer.isOnDeviceRecognitionAvailable(getContext());
@@ -146,12 +147,25 @@ public class RehearsalNativePlugin extends Plugin {
         if (!onDeviceRecognition()) { call.reject("Локальное распознавание речи недоступно на этом устройстве. Облачное распознавание не используется — ответьте текстом."); return; }
         if (recorder != null) { call.reject("Сначала остановите голосовую запись."); return; }
         getActivity().runOnUiThread(() -> {
-            if (recognizer != null) { recognizer.destroy(); recognizer = null; }
-            if (recognizeCall != null) { recognizeCall.reject("Распознавание перезапущено."); recognizeCall = null; }
             if (Build.VERSION.SDK_INT < Build.VERSION_CODES.S) { call.reject("Локальное распознавание требует Android 12 или новее."); return; }
-            recognizer = SpeechRecognizer.createOnDeviceSpeechRecognizer(getContext());
+            releaseRecognizer("Распознавание перезапущено.");
+            // Каждый сеанс хранит СВОЙ распознаватель и СВОЙ вызов: запоздалые события
+            // уничтоженного сеанса (например, ERROR_SERVER_DISCONNECTED после destroy)
+            // не должны отклонять новый вызов. Найдено живой проверкой на Samsung.
+            final SpeechRecognizer session = SpeechRecognizer.createOnDeviceSpeechRecognizer(getContext());
+            recognizer = session;
             recognizeCall = call;
-            recognizer.setRecognitionListener(new RecognitionListener() {
+            session.setRecognitionListener(new RecognitionListener() {
+                private boolean done;
+                /** Завершает сеанс один раз и освобождает службу распознавания. */
+                private boolean finish() {
+                    if (done || recognizer != session) return false;
+                    done = true;
+                    recognizer = null;
+                    recognizeCall = null;
+                    mainHandler.post(() -> { try { session.destroy(); } catch (Exception ignored) {} });
+                    return true;
+                }
                 @Override public void onReadyForSpeech(Bundle params) {}
                 @Override public void onBeginningOfSpeech() {}
                 @Override public void onRmsChanged(float rmsdB) {}
@@ -160,19 +174,18 @@ public class RehearsalNativePlugin extends Plugin {
                 @Override public void onPartialResults(Bundle partialResults) {}
                 @Override public void onEvent(int eventType, Bundle params) {}
                 @Override public void onResults(Bundle results) {
+                    if (!finish()) return;
                     ArrayList<String> list = results.getStringArrayList(SpeechRecognizer.RESULTS_RECOGNITION);
-                    PluginCall c = recognizeCall; recognizeCall = null;
-                    if (c == null) return;
-                    if (list == null || list.isEmpty() || list.get(0).trim().isEmpty()) { c.reject("Речь не распознана. Попробуйте ещё раз."); return; }
-                    JSObject result = new JSObject(); result.put("text", list.get(0)); c.resolve(result);
+                    if (list == null || list.isEmpty() || list.get(0).trim().isEmpty()) { call.reject("Речь не распознана. Попробуйте ещё раз."); return; }
+                    JSObject result = new JSObject(); result.put("text", list.get(0)); call.resolve(result);
                 }
                 @Override public void onError(int error) {
-                    PluginCall c = recognizeCall; recognizeCall = null;
-                    if (c == null) return;
-                    if (error == SpeechRecognizer.ERROR_NO_MATCH || error == SpeechRecognizer.ERROR_SPEECH_TIMEOUT) c.reject("Речь не распознана. Попробуйте ещё раз.");
-                    else if (error == SpeechRecognizer.ERROR_LANGUAGE_NOT_SUPPORTED || error == SpeechRecognizer.ERROR_LANGUAGE_UNAVAILABLE) c.reject("Русский язык для локального распознавания не загружен. Скачайте его в настройках голосового ввода.");
-                    else if (error == SpeechRecognizer.ERROR_INSUFFICIENT_PERMISSIONS) c.reject("Нет доступа к микрофону.");
-                    else c.reject("Локальное распознавание не удалось (код " + error + "). Ответьте текстом.");
+                    if (!finish()) return;
+                    if (error == SpeechRecognizer.ERROR_NO_MATCH || error == SpeechRecognizer.ERROR_SPEECH_TIMEOUT) call.reject("Речь не распознана. Попробуйте ещё раз.");
+                    else if (error == SpeechRecognizer.ERROR_LANGUAGE_NOT_SUPPORTED || error == SpeechRecognizer.ERROR_LANGUAGE_UNAVAILABLE) call.reject("Русский язык для локального распознавания не загружен. Скачайте его в настройках голосового ввода.");
+                    else if (error == SpeechRecognizer.ERROR_INSUFFICIENT_PERMISSIONS) call.reject("Нет доступа к микрофону.");
+                    else if (error == SpeechRecognizer.ERROR_RECOGNIZER_BUSY || error == SpeechRecognizer.ERROR_SERVER_DISCONNECTED) call.reject("Служба распознавания была занята. Попробуйте ещё раз.");
+                    else call.reject("Локальное распознавание не удалось (код " + error + "). Ответьте текстом.");
                 }
             });
             Intent intent = new Intent(RecognizerIntent.ACTION_RECOGNIZE_SPEECH);
@@ -180,12 +193,23 @@ public class RehearsalNativePlugin extends Plugin {
             intent.putExtra(RecognizerIntent.EXTRA_LANGUAGE, "ru-RU");
             intent.putExtra(RecognizerIntent.EXTRA_PREFER_OFFLINE, true);
             intent.putExtra(RecognizerIntent.EXTRA_MAX_RESULTS, 1);
-            recognizer.startListening(intent);
+            session.startListening(intent);
         });
+    }
+
+    /** Уничтожает текущий сеанс (если он есть) и отклоняет его вызов. Только на главном потоке. */
+    private void releaseRecognizer(String reason) {
+        SpeechRecognizer old = recognizer;
+        PluginCall pending = recognizeCall;
+        recognizer = null;
+        recognizeCall = null;
+        if (old != null) { try { old.destroy(); } catch (Exception ignored) {} }
+        if (pending != null) pending.reject(reason);
     }
 
     @PluginMethod
     public void stopRecognition(PluginCall call) {
+        // stopListening завершает запись и отдаёт результат через onResults/onError текущего сеанса.
         getActivity().runOnUiThread(() -> { if (recognizer != null) recognizer.stopListening(); });
         call.resolve();
     }
@@ -194,8 +218,7 @@ public class RehearsalNativePlugin extends Plugin {
         if (tts != null) { tts.stop(); tts.shutdown(); tts = null; ttsReady = false; }
         for (PluginCall pending : speaking.values()) pending.resolve();
         speaking.clear();
-        if (recognizer != null) { try { recognizer.destroy(); } catch (Exception ignored) {} recognizer = null; }
-        if (recognizeCall != null) { recognizeCall.reject("Распознавание остановлено."); recognizeCall = null; }
+        releaseRecognizer("Распознавание остановлено.");
     }
 
     private SharedPreferences preferences() {
@@ -389,8 +412,7 @@ public class RehearsalNativePlugin extends Plugin {
     @Override protected void handleOnPause() {
         captureRecording();
         if (tts != null) tts.stop();
-        getActivity().runOnUiThread(() -> { if (recognizer != null) recognizer.cancel(); });
-        if (recognizeCall != null) { recognizeCall.reject("Распознавание остановлено: приложение ушло в фон."); recognizeCall = null; }
+        getActivity().runOnUiThread(() -> releaseRecognizer("Распознавание остановлено: приложение ушло в фон."));
     }
     @Override protected void handleOnDestroy() { discardRecording(); releaseSpeech(); network.shutdownNow(); }
 }
