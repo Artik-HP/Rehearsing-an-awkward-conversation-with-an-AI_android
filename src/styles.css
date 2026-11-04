@@ -2943,3 +2943,13 @@ footer {
 .model-chips { display: flex; flex-wrap: wrap; gap: 6px; align-items: center; margin: 8px 0; }
 .model-chips small { flex-basis: 100%; color: var(--muted); font-size: 11px; }
 .model-chips .selected { outline: 2px solid var(--green); }
+/* ===================== 3.0: сценарии V3 ===================== */
+.v3-context { margin-top: 12px; border-top: 1px solid var(--line); padding-top: 4px; font-size: 13px; }
+.v3-context summary { margin: 10px 0; font-weight: 600; }
+.v3-roles { display: grid; grid-template-columns: 1fr 1fr; gap: 14px; margin: 10px 0; }
+.v3-roles p { font-size: 12px; margin: 6px 0; }
+.v3-debrief { display: grid; gap: 8px; margin: 14px 0; }
+.v3-debrief p { font-size: 13px; margin: 6px 0; }
+.v3-retrain { display: grid; gap: 6px; margin-top: 8px; }
+.v3-retrain .button { justify-content: flex-start; text-align: left; white-space: normal; }
+@media (max-width: 700px) { .v3-roles { grid-template-columns: 1fr; } }

@@ -18,6 +18,7 @@ import {
   Zap,
 } from "lucide-react";
 import { levelOf, personaIds } from "../../shared/types";
+import { V3Context, V3Debrief } from "./ScenarioV3Panels";
 import type {
   Branch,
   Choice,
@@ -114,6 +115,7 @@ export function Rehearsal({
   resume,
   extras = {},
   onSaved,
+  onRetrain,
 }: {
   scenario: Scenario;
   prefs: Preferences;
@@ -127,6 +129,8 @@ export function Rehearsal({
   resume?: Message[];
   extras?: DoctorExtras;
   onSaved: () => void;
+  /** Повторная тренировка V3: начать новую попытку с трудного момента. */
+  onRetrain?: (resume: Message[]) => void;
 }) {
   const [id] = useState(() => crypto.randomUUID());
   const [trainingMode, setTrainingMode] = useState<TrainingMode>(
@@ -814,6 +818,7 @@ export function Rehearsal({
               <Flag size={17} />
               <span>{scenario.goal}</span>
             </div>
+            <V3Context scenario={scenario} />
             {medical && (
               <p className="medical-note">
                 Учебная симуляция общения с врачом, а не медицинская
@@ -1328,6 +1333,7 @@ export function Rehearsal({
                 предсказывает поведение реального человека.
               </p>
               <ReportView report={report} onSavePhrase={savePhrase} />
+              <V3Debrief scenario={scenario} messages={messages} onRetrain={initialAttempt ? undefined : onRetrain} />
               <OutcomesPanel
                 branches={timelines}
                 current={{

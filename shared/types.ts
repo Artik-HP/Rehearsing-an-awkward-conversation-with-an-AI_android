@@ -23,7 +23,7 @@ export const legacyCategories: Record<string, Category> = {
   Отношения: "Просьбы, отказы и границы",
   "Повседневное общение": "Просьбы, отказы и границы",
 };
-const categorySchema = z.preprocess(
+export const categorySchema = z.preprocess(
   (value) =>
     typeof value === "string" && Object.hasOwn(legacyCategories, value)
       ? legacyCategories[value]
@@ -236,6 +236,8 @@ export const scenarioSchema = z
     safety: z.enum(["standard", "medical"]).optional(),
     skillsFocus: z.array(z.enum(skills)).max(6).optional(),
     setup: z.record(z.string().max(40), z.string().max(600)).optional(),
+    /* --- версия 3: расширенные поля (предыстория, роли, исходы, ошибки, повтор). Проверяются shared/scenario-v3.ts --- */
+    v3: z.unknown().optional(),
   })
   .superRefine((value, ctx) => {
     const ids = Object.keys(value.nodes);

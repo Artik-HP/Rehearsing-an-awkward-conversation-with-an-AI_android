@@ -875,6 +875,12 @@ export default function App() {
               resume={practiceOptions.resume}
               extras={practiceOptions.extras as DoctorExtras | undefined}
               onSaved={() => void refresh()}
+              onRetrain={(resume) =>
+                start(selected, undefined, "offline", {
+                  difficulty: practiceOptions.difficulty,
+                  resume,
+                })
+              }
             />
           )}
           {page === "practice" && !selected && (

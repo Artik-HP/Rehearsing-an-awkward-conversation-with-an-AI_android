@@ -311,3 +311,33 @@ test("a recording becomes private when sensitive content appears before it is st
   await page.goto("/#recordings");
   await expect(page.locator("audio")).toHaveCount(0);
 });
+
+test("ScenarioV3: предыстория, разбор типичных ошибок и повтор с трудного момента", async ({
+  page,
+}) => {
+  await page.goto("/#catalog");
+  await page.getByLabel("Поиск сценариев").fill("отменяет выходные");
+  await page
+    .getByRole("heading", { name: "Партнёр снова отменяет выходные ради работы" })
+    .click();
+  await page.getByText("Роли, границы и что для вас важно").click();
+  await expect(page.getByText(/Граница:/).first()).toBeVisible();
+  await expect(page.getByText(/В марте вы договорились/)).toBeVisible();
+  // Скрытые интересы до разговора не раскрываются.
+  await expect(page.getByText(/сокращени/i)).toHaveCount(0);
+  await page.getByLabel("Реакция собеседника").selectOption("guilt");
+  await page.getByRole("button", { name: /^Ну… если надо, то ладно/ }).click();
+  await expect(page.getByText(/То есть я опять всё порчу/)).toBeVisible();
+  await page
+    .getByRole("button", { name: "Завершить и посмотреть разбор" })
+    .click();
+  await expect(page.getByText("Типичные ошибки в такой ситуации")).toBeVisible();
+  await expect(page.getByText("Что было скрыто у собеседника")).toBeVisible();
+  await page
+    .getByRole("button", { name: /Повторить с момента: Я вообще-то работаю ради нас/ })
+    .click();
+  await expect(page.getByText(/Я вообще-то работаю ради нас/).first()).toBeVisible();
+  await expect(
+    page.getByRole("button", { name: /^Я ценю, сколько ты работаешь/ }),
+  ).toBeVisible();
+});
