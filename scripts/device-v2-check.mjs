@@ -50,8 +50,8 @@ try {
   await expect(page.getByText("разработчик Artik_HP", { exact: true })).toBeVisible();
   const startMs = Date.now();
   await page.goto("https://localhost/#catalog");
-  await expect(page.getByText(/151 ситуация/)).toBeVisible();
-  pass("catalog-151", { ms: Date.now() - startMs, overflow: await page.evaluate(() => document.documentElement.scrollWidth > innerWidth) });
+  await expect(page.getByText(/1[89]\d ситуаци/)).toBeVisible();
+  pass("catalog-182", { ms: Date.now() - startMs, overflow: await page.evaluate(() => document.documentElement.scrollWidth > innerWidth) });
   await shot("01-catalog");
 
   // Автономная репетиция с выбором реакции и свободным ответом.
@@ -96,6 +96,28 @@ try {
   await expect(page.locator(".memo pre")).toContainText("✓ Какие побочные");
   pass("doctor-mode-questions-and-memo");
   await shot("05-doctor-memo");
+
+  // Режим «Сказать нет» с собственной просьбой.
+  await page.goto("https://localhost/#modes");
+  await page.getByRole("tab", { name: "Сказать нет" }).click();
+  await page.getByLabel("Что вас просят сделать").fill("одолжить машину на выходные");
+  await page.getByRole("button", { name: "Начать тренировку отказа" }).click();
+  await expect(page.locator(".message.assistant").first()).toContainText("одолжить машину на выходные");
+  await page.getByRole("button", { name: /^Нет, я не смогу одолжить/ }).click();
+  await expect(page.locator(".message.assistant")).toHaveCount(2);
+  pass("refusal-mode", { reaction: (await page.locator(".message.assistant").nth(1).innerText()).slice(0, 80) });
+  await shot("05b-refusal");
+
+  // Стресс-тест: пять реплик давления подряд.
+  await page.goto("https://localhost/#drills");
+  await page.getByRole("tab", { name: "Стресс-тест" }).click();
+  for (let i = 0; i < 5; i++) {
+    await page.getByLabel("Ответ в стресс-тесте").fill("Я понимаю тебя. Мой ответ остаётся прежним.");
+    await page.getByRole("button", { name: "Ответить в стресс-тесте" }).click();
+  }
+  await expect(page.getByText("Позиция сохранена в 5 из 5 ответов.")).toBeVisible();
+  pass("stress-test");
+  await shot("05c-stress");
 
   // Прогресс и сохранённые попытки.
   await page.goto("https://localhost/#progress");

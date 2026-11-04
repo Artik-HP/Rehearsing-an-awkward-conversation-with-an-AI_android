@@ -20,5 +20,5 @@ Push-Location -LiteralPath 'android'
 try { & '.\gradlew.bat' --no-daemon --max-workers=2 '-Dorg.gradle.vfs.watch=false' '-Dorg.gradle.internal.instrumentation.agent=false' assembleDebug lintDebug; if ($LASTEXITCODE -ne 0) { throw 'Android build or lint failed' } }
 finally { Pop-Location }
 New-Item -ItemType Directory -Path 'artifacts/android' -Force | Out-Null
-Copy-Item -LiteralPath 'android/app/build/outputs/apk/debug/app-debug.apk' -Destination 'artifacts/android/rehearsal-2.0.0-debug.apk' -Force
-Get-FileHash -LiteralPath 'artifacts/android/rehearsal-2.0.0-debug.apk' -Algorithm SHA256 | Format-List
+Copy-Item -LiteralPath 'android/app/build/outputs/apk/debug/app-debug.apk' -Destination 'artifacts/android/rehearsal-2.1.0-debug.apk' -Force
+Get-FileHash -LiteralPath 'artifacts/android/rehearsal-2.1.0-debug.apk' -Algorithm SHA256 | Format-List

@@ -25,4 +25,8 @@ export const branchLabels: Record<string, string> = {
   withdraw: "Замыкается",
   escalate: "Отвечает резко",
   partial: "Частично соглашается",
+  deflect: "Уходит от темы",
+  ultimatum: "Ставит ультиматум",
+  warm: "Смягчается",
+  doubt: "Проверяет на прочность",
 };

@@ -97,6 +97,7 @@ export const doctorReasons: Record<string, string> = {
   "Лекарственные взаимодействия": "doctor-drug-interactions",
   "Употребление веществ": "doctor-substance-use",
   "Поддерживающая терапия": "doctor-maintenance-therapy",
+  "Пересмотр дозы на поддерживающей терапии": "doctor-ost-dose-review",
   "Изменение дозировки": "doctor-dose-change",
   "Симптомы отмены": "doctor-withdrawal-symptoms",
   "Ухудшение эмоционального состояния": "doctor-psychiatrist-worse",
@@ -327,4 +328,173 @@ export function negotiationPlan(setup: BossSetup, messages: Message[], scenario:
     "",
     `Итог репетиции: ${report.achieved}. Симуляция не прогнозирует поведение реального руководителя.`,
   ].join("\n");
+}
+
+/* ------------------------------------------------------------------ */
+/* Финансовый разговор                                                  */
+/* ------------------------------------------------------------------ */
+
+export const financeSubjects: Record<string, string> = {
+  "Вернуть долг": "debt",
+  "Отказать в займе": "lend-money",
+  "Совместные расходы с партнёром": "partner-shared-expenses",
+  "Деньги после расставания": "partner-money-after-breakup",
+  "Финансовые ожидания родителей": "family-parents-finance",
+  "Деньги взрослому ребёнку": "kids-adult-child-money",
+  "Оплата выполненной работы": "biz-stage-payment",
+  "Предоплата от клиента": "biz-prepayment",
+  "Возмещение за сломанную вещь": "friend-broke-item",
+  "Возврат денег за услугу": "refund",
+};
+export interface FinanceSetup {
+  subject: string;
+  amount: string;
+  deadline: string;
+  desired: string;
+  minimum: string;
+  facts: string;
+}
+export function financeScenario(setup: FinanceSetup): Scenario {
+  const seed = seedById(financeSubjects[setup.subject] ?? "debt");
+  seed.id = `mode-finance-${seed.id}`;
+  seed.title = `Деньги: ${setup.subject.toLowerCase()}`;
+  const money = [setup.amount && `Сумма: ${setup.amount}.`, setup.deadline && `Срок: ${setup.deadline}.`]
+    .filter(Boolean)
+    .join(" ");
+  if (money) seed.context = clean(`${seed.context} ${money}`, 1500);
+  if (setup.desired.trim()) {
+    seed.goal = clean(`Добиться: ${setup.desired}.${setup.minimum ? ` Минимум: ${setup.minimum}.` : ""}`);
+    seed.firm = clean(`Я прошу: ${setup.desired}.${setup.deadline ? ` Срок — ${setup.deadline}.` : ""}`);
+  }
+  if (setup.facts.trim()) seed.example = clean(setup.facts);
+  if (setup.minimum.trim()) seed.compromise = clean(`Готов(а) рассмотреть вариант: ${setup.minimum}.`);
+  return buildScenario(seed, {
+    tag: "Режим «Финансы»",
+    setup: {
+      mode: "finance",
+      subject: setup.subject,
+      amount: clean(setup.amount, 100),
+      deadline: clean(setup.deadline, 100),
+      desired: clean(setup.desired, 300),
+      minimum: clean(setup.minimum, 300),
+    },
+  });
+}
+export function financePlan(setup: FinanceSetup, messages: Message[], scenario: Scenario): string {
+  const report = analyzeConversation(messages, scenario);
+  const objections = messages
+    .filter(
+      (m) =>
+        m.role === "assistant" &&
+        ["guilt", "pressure", "objection", "memory", "ultimatum", "doubt", "deflect"].includes(m.nodeId ?? ""),
+    )
+    .map((m) => m.content);
+  return [
+    "ПЛАН ФИНАНСОВОГО РАЗГОВОРА",
+    `Тема: ${setup.subject}`,
+    `Сумма: ${setup.amount || "—"} · срок: ${setup.deadline || "—"}`,
+    "",
+    `1. Чего хочу добиться: ${setup.desired || "—"}`,
+    `2. Минимально приемлемо: ${setup.minimum || "—"}`,
+    `3. Факты и договорённости: ${setup.facts || "—"}`,
+    "",
+    "4. Что может сказать собеседник (прозвучало на репетиции):",
+    ...(objections.length
+      ? [...new Set(objections)].slice(0, 5).map((o) => `   • ${o}`)
+      : ["   • (возражений не было — попробуйте уровень сложнее)"]),
+    "",
+    "5. Опорные фразы:",
+    ...report.improved.map((p) => `   • «${p}»`),
+    "",
+    "6. Обязательно зафиксировать письменно: сумму, даты платежей и способ перевода.",
+    "7. Свой бюджет обсуждать не обязательно — достаточно своей позиции.",
+    "",
+    `Итог репетиции: ${report.achieved}. Симуляция не прогнозирует поведение реального человека.`,
+  ].join("\n");
+}
+
+/* ------------------------------------------------------------------ */
+/* «Сказать нет» — отказ в собственной просьбе пользователя             */
+/* ------------------------------------------------------------------ */
+
+export const refusalAskers: Record<string, { role: string; formal: boolean; category: Seed["category"] }> = {
+  "Друг или подруга": { role: "Друг", formal: false, category: "Друзья и соседи" },
+  "Родственник": { role: "Родственник", formal: false, category: "Семья и родственники" },
+  "Партнёр": { role: "Партнёр", formal: false, category: "Романтические отношения" },
+  "Коллега": { role: "Коллега", formal: false, category: "Работа и карьера" },
+  "Руководитель": { role: "Руководитель", formal: true, category: "Работа и карьера" },
+  "Клиент": { role: "Клиент", formal: true, category: "Бизнес и фриланс" },
+  "Знакомый": { role: "Знакомый", formal: false, category: "Просьбы, отказы и границы" },
+  "Сосед": { role: "Сосед", formal: true, category: "Друзья и соседи" },
+};
+export interface RefusalSetup {
+  asker: string;
+  /** Что просят — в неопределённой форме: «одолжить машину на выходные». */
+  request: string;
+  /** 1 — мягко, 5 — очень настойчиво. */
+  pushiness: number;
+  alternative: string;
+  privateReasons: boolean;
+}
+const pushPersona = (n: number): PersonaId =>
+  n <= 1 ? "kind-disagreeing" : n === 2 ? "insecure" : n === 3 ? "guilt-tripper" : "persistent";
+export const levelForPushiness = (n: number) =>
+  (["easy", "medium", "emotional", "hard", "extreme"] as const)[Math.max(0, Math.min(4, n - 1))];
+export function refusalScenario(setup: RefusalSetup): Scenario {
+  const who = refusalAskers[setup.asker] ?? refusalAskers["Знакомый"];
+  const ask = clean(setup.request.replace(/[.?!]+$/, ""), 160) || "помочь с делом";
+  const t = (informal: string, polite: string) => (who.formal ? polite : informal);
+  const alt = setup.alternative.trim();
+  const seed: Seed = {
+    id: "mode-refusal",
+    title: `Сказать «нет»: ${ask}`.slice(0, 100),
+    category: who.category,
+    role: who.role,
+    persona: pushPersona(setup.pushiness),
+    context: clean(
+      `${who.role} просит вас: ${ask}. Вы не хотите или не можете соглашаться.${setup.privateReasons ? " Объяснять личные причины вы не хотите." : ""}`,
+      1500,
+    ),
+    goal: clean(
+      `Спокойно отказать${setup.privateReasons ? " без объяснения личных причин" : ""}${alt ? ` и при желании предложить: ${alt}` : ""}.`,
+    ),
+    counterpartGoal: clean(`Добиться согласия: ${ask}.`),
+    opening: t(`Слушай, у меня к тебе просьба. Можешь ${ask}?`, `У меня к вам просьба. Могли бы вы ${ask}?`),
+    openings: [
+      `Нет, я не смогу ${ask}.`,
+      t(`Понимаю, что тебе это важно. И всё же я не смогу ${ask}.`, `Понимаю, что для вас это важно. И всё же я не смогу ${ask}.`),
+      t("Ой… ну… я бы, конечно… просто сейчас… не знаю… может, потом…", "Ой… ну… я бы, конечно… просто сейчас… не знаю… может, позже…"),
+    ],
+    calm: t("Ладно, понимаю. Спрошу кого-нибудь ещё.", "Хорошо, понимаю. Поищу другой вариант."),
+    guilt: t(
+      "Я думал(а), на тебя можно положиться. Я бы для тебя это сделал(а).",
+      "Я рассчитывал(а) на вас. Мне казалось, мы хорошо сработались.",
+    ),
+    pressure: t("Ну пожалуйста! Это же совсем несложно. Ты же можешь.", "Это ненадолго и несложно. Я очень прошу."),
+    example: setup.privateReasons
+      ? "Я уже решил(а). Причины личные, и я не буду их обсуждать."
+      : "Я уже решил(а): у меня на это нет ни времени, ни сил.",
+    hidden: t(
+      "Если честно, я в отчаянии и не знаю, кого ещё просить.",
+      "Если честно, у меня горят сроки, и я не знаю, к кому ещё обратиться.",
+    ),
+    objection: t("Тебе это ничего не стоит, а для меня это очень важно.", "Для вас это мелочь, а для меня — серьёзный вопрос."),
+    memory: t("Я тебе тоже помогал(а), когда тебе было нужно.", "Я в своё время тоже шёл(шла) вам навстречу."),
+    twist: t("Ладно, а если только наполовину? Или в другой день?", "Хорошо, а если частично или в другой срок?"),
+    twistType: "counter-condition",
+    partial: t(
+      "Хорошо, не надо всё. Может, хотя бы подскажешь, к кому обратиться?",
+      "Хорошо. Может, хотя бы подскажете, к кому обратиться?",
+    ),
+    firm: `Мой ответ — нет. Я не смогу ${ask}.`,
+    compromise: alt
+      ? `Вместо этого могу ${alt}.`
+      : t("Помочь с этим я не смогу, но желаю тебе найти решение.", "Помочь с этим я не смогу, но желаю вам найти решение."),
+    close: t("Надеюсь, ты найдёшь решение. Давай на этом закончим.", "Надеюсь, вы найдёте решение. Давайте на этом закончим."),
+    formal: who.formal,
+  };
+  return buildScenario(seed, {
+    tag: "Режим «Сказать нет»",
+    setup: { mode: "refusal", asker: setup.asker, request: ask, alternative: clean(alt, 200) },
+  });
 }

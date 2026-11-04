@@ -1,6 +1,9 @@
 import { useState } from "react";
 import {
+  Ban,
   BriefcaseBusiness,
+  Lightbulb,
+  Wallet,
   HeartHandshake,
   Plus,
   ShieldCheck,
@@ -24,6 +27,11 @@ import {
   bossTypes,
   doctorReasons,
   doctorScenario,
+  financeScenario,
+  financeSubjects,
+  levelForPushiness,
+  refusalAskers,
+  refusalScenario,
   levelForHardness,
   partnerGoals,
   partnerReactions,
@@ -31,7 +39,10 @@ import {
   partnerTypes,
   specialties,
 } from "../domain/modes";
-import type { BossSetup, DoctorSetup, PartnerSetup } from "../domain/modes";
+import type { BossSetup, DoctorSetup, FinanceSetup, PartnerSetup, RefusalSetup } from "../domain/modes";
+import { scenarios } from "../domain/engine";
+import { categories } from "../../shared/types";
+import type { IdeasOutput } from "../../shared/ai-schemas";
 import { ai } from "../lib/ai";
 import type { Preferences } from "../lib/preferences";
 import { storage } from "../lib/storage";
@@ -43,7 +54,7 @@ export interface StartOptions {
   extras?: DoctorExtras;
   mode?: "offline" | "ai";
 }
-type Tab = "partner" | "doctor" | "boss" | "custom";
+type Tab = "partner" | "doctor" | "boss" | "finance" | "refusal" | "custom";
 const sensitive =
   /секс|интим|близост|измен|насили|диагноз|лечени|таблет|препарат|психиатр|депресс|вещест|алкогол|наркот|долг|кредит|беремен|болезн|суицид/i;
 
@@ -63,6 +74,8 @@ export function Modes({
     ["partner", "Партнёр", HeartHandshake],
     ["doctor", "Врач", Stethoscope],
     ["boss", "Начальник", BriefcaseBusiness],
+    ["finance", "Деньги", Wallet],
+    ["refusal", "Сказать нет", Ban],
     ["custom", "Свой разговор", WandSparkles],
   ];
   return (
@@ -91,6 +104,8 @@ export function Modes({
       {tab === "partner" && <PartnerForm prefs={prefs} onStart={onStart} />}
       {tab === "doctor" && <DoctorForm prefs={prefs} onStart={onStart} notify={notify} />}
       {tab === "boss" && <BossForm prefs={prefs} onStart={onStart} />}
+      {tab === "finance" && <FinanceForm prefs={prefs} onStart={onStart} />}
+      {tab === "refusal" && <RefusalForm onStart={onStart} />}
       {tab === "custom" && <CustomBuilder prefs={prefs} onStart={onStart} notify={notify} />}
     </>
   );
@@ -347,6 +362,112 @@ function BossForm({ prefs, onStart }: { prefs: Preferences; onStart: (s: Scenari
 
 /* ------------------------------------------------------------------ */
 
+function FinanceForm({ prefs, onStart }: { prefs: Preferences; onStart: (s: Scenario, o: StartOptions) => void }) {
+  const [setup, setSetup] = useState<FinanceSetup>({
+    subject: "Вернуть долг",
+    amount: "",
+    deadline: "",
+    desired: "",
+    minimum: "",
+    facts: "",
+  });
+  const [difficulty, setDifficulty] = useState<Difficulty>(prefs.difficulty);
+  const patch = (v: Partial<FinanceSetup>) => setSetup((x) => ({ ...x, ...v }));
+  const field = (key: keyof FinanceSetup, label: string, placeholder: string) => (
+    <label>
+      {label}
+      <input maxLength={300} value={setup[key]} onChange={(e) => patch({ [key]: e.target.value })} placeholder={placeholder} />
+    </label>
+  );
+  return (
+    <section className="surface mode-form">
+      <h2>Финансовый разговор</h2>
+      <p className="muted">
+        Деньги — одна из самых неудобных тем. Назовите сумму, срок и свой минимум — репетиция поможет
+        говорить о них спокойно и без оправданий. Свой бюджет раскрывать не обязательно.
+      </p>
+      <div className="form-grid">
+        <Select label="О чём разговор" value={setup.subject} options={Object.keys(financeSubjects)} onChange={(v) => patch({ subject: v })} />
+        <LevelSelect value={difficulty} onChange={setDifficulty} />
+        {field("amount", "Сумма", "Например: 40 000 ₽")}
+        {field("deadline", "Срок", "Например: до 1 декабря")}
+      </div>
+      {field("desired", "Чего вы хотите добиться", "Например: вернуть всю сумму до конца месяца")}
+      {field("minimum", "Минимально приемлемо", "Например: тремя платежами до февраля")}
+      {field("facts", "Факты и договорённости", "Например: перевод был 12 марта, есть переписка")}
+      <button className="button primary" onClick={() => onStart(financeScenario(setup), { difficulty, extras: { finance: setup } })}>
+        Начать финансовый разговор
+      </button>
+    </section>
+  );
+}
+
+function RefusalForm({ onStart }: { onStart: (s: Scenario, o: StartOptions) => void }) {
+  const [setup, setSetup] = useState<RefusalSetup>({
+    asker: "Друг или подруга",
+    request: "",
+    pushiness: 3,
+    alternative: "",
+    privateReasons: false,
+  });
+  const patch = (v: Partial<RefusalSetup>) => setSetup((x) => ({ ...x, ...v }));
+  return (
+    <section className="surface mode-form">
+      <h2>Сказать «нет»</h2>
+      <p className="muted">
+        Опишите свою реальную просьбу, которой хочется отказать, — приложение соберёт разговор именно о
+        ней. Работает без интернета.
+      </p>
+      <div className="form-grid">
+        <Select label="Кто просит" value={setup.asker} options={Object.keys(refusalAskers)} onChange={(v) => patch({ asker: v })} />
+      </div>
+      <label>
+        Что вас просят сделать
+        <input
+          aria-label="Что вас просят сделать"
+          maxLength={160}
+          value={setup.request}
+          onChange={(e) => patch({ request: e.target.value })}
+          placeholder="В неопределённой форме: одолжить машину на выходные"
+        />
+      </label>
+      <label>
+        Насколько настойчив собеседник: {setup.pushiness} из 5
+        <input
+          type="range"
+          min={1}
+          max={5}
+          value={setup.pushiness}
+          aria-label="Настойчивость собеседника"
+          onChange={(e) => patch({ pushiness: Number(e.target.value) })}
+        />
+      </label>
+      <label>
+        Что можете предложить взамен (необязательно)
+        <input
+          maxLength={160}
+          value={setup.alternative}
+          onChange={(e) => patch({ alternative: e.target.value })}
+          placeholder="Например: подвезти до вокзала в субботу утром"
+        />
+      </label>
+      <label className="checkbox">
+        <input type="checkbox" checked={setup.privateReasons} onChange={(e) => patch({ privateReasons: e.target.checked })} />
+        Не хочу объяснять личные причины
+      </label>
+      <button
+        className="button primary"
+        disabled={setup.request.trim().length < 3}
+        onClick={() => onStart(refusalScenario(setup), { difficulty: levelForPushiness(setup.pushiness) })}
+      >
+        Начать тренировку отказа
+      </button>
+    </section>
+  );
+}
+
+/* ------------------------------------------------------------------ */
+
 function CustomBuilder({
   prefs,
   onStart,
@@ -450,6 +571,7 @@ function CustomBuilder({
         построит проверенное дерево диалога. Всё, чего нет в описании, будет помечено как допущение —
         характер и мотивы реального человека не выдаются за факты.
       </p>
+      <IdeasAndVariations prefs={prefs} consent={consent} sessionId={sessionId} onPick={(text) => setDescription(text)} />
       <label>
         Что за разговор вам предстоит?
         <textarea
@@ -612,5 +734,137 @@ function OfflineCustom({ onStart, notify }: { onStart: (s: Scenario, o: StartOpt
         Сохранить и начать
       </button>
     </div>
+  );
+}
+
+const variations = [
+  "Другие обстоятельства: та же тема, но другая ситуация и участники",
+  "Сложнее: собеседник настойчивее и с неожиданным аргументом",
+  "Мягче: доброжелательный собеседник, который просто не согласен",
+  "Другой характер собеседника",
+  "Неожиданный поворот уже в первой реплике",
+  "Поменять роли: я — та сторона, которая просит",
+];
+function IdeasAndVariations({
+  prefs,
+  consent,
+  sessionId,
+  onPick,
+}: {
+  prefs: Preferences;
+  consent: boolean;
+  sessionId: string;
+  onPick: (description: string) => void;
+}) {
+  const [category, setCategory] = useState<string>(categories[0]);
+  const [theme, setTheme] = useState("");
+  const [ideas, setIdeas] = useState<IdeasOutput["ideas"]>([]);
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState("");
+  const v2 = scenarios.filter((x) => x.version === 2);
+  const [baseId, setBaseId] = useState(v2[0]?.id ?? "");
+  const [variation, setVariation] = useState(variations[0]);
+  const base = v2.find((x) => x.id === baseId);
+  async function loadIdeas() {
+    setBusy(true);
+    setError("");
+    try {
+      const result = await ai.send({
+        mode: "ideas",
+        consent: true,
+        model: prefs.model || undefined,
+        difficulty: prefs.difficulty,
+        style: prefs.coachStyle,
+        situation: "Пользователь ищет новые ситуации для тренировки сложных разговоров.",
+        goal: "Предложить разнообразные реалистичные ситуации.",
+        messages: [{ role: "user", content: `Категория: ${category}.${theme.trim() ? ` Тема: ${theme.trim().slice(0, 300)}` : ""}` }],
+        sessionId,
+      });
+      setIdeas((result.data as IdeasOutput | undefined)?.ideas ?? []);
+      if (!result.data) setError("ИИ не вернул идеи в нужном формате.");
+    } catch (err) {
+      setError(err instanceof Error ? err.message : "Не удалось получить идеи.");
+    } finally {
+      setBusy(false);
+    }
+  }
+  return (
+    <details className="draft ideas">
+      <summary>
+        <Lightbulb size={16} /> Нет идеи? ИИ предложит ситуации или вариацию готового сценария
+      </summary>
+      <div className="form-grid">
+        <label>
+          Категория
+          <select aria-label="Категория идей" value={category} onChange={(e) => setCategory(e.target.value)}>
+            {categories.map((c) => (
+              <option key={c}>{c}</option>
+            ))}
+          </select>
+        </label>
+        <label>
+          Тема (необязательно)
+          <input value={theme} maxLength={300} onChange={(e) => setTheme(e.target.value)} placeholder="Например: деньги и родители" />
+        </label>
+      </div>
+      <button className="button subtle" disabled={!consent || busy} onClick={() => void loadIdeas()}>
+        <Sparkles size={15} /> {busy ? "Придумываем…" : "Предложить 5 ситуаций"}
+      </button>
+      {!consent && <small>Сначала отметьте согласие на отправку ниже.</small>}
+      {error && <p className="error">{error}</p>}
+      {ideas.length > 0 && (
+        <ul className="idea-list">
+          {ideas.map((idea) => (
+            <li key={idea.title}>
+              <button className="text-button" onClick={() => onPick(`${idea.title}. ${idea.description}`)}>
+                <b>{idea.title}</b>
+              </button>
+              <small>
+                {idea.category} · {idea.description}
+              </small>
+            </li>
+          ))}
+        </ul>
+      )}
+      <h3>Вариация готового сценария</h3>
+      <div className="form-grid">
+        <label>
+          Сценарий
+          <select aria-label="Сценарий для вариации" value={baseId} onChange={(e) => setBaseId(e.target.value)}>
+            {categories.map((c) => (
+              <optgroup key={c} label={c}>
+                {v2
+                  .filter((x) => x.category === c)
+                  .map((x) => (
+                    <option key={x.id} value={x.id}>
+                      {x.title}
+                    </option>
+                  ))}
+              </optgroup>
+            ))}
+          </select>
+        </label>
+        <label>
+          Что изменить
+          <select aria-label="Тип вариации" value={variation} onChange={(e) => setVariation(e.target.value)}>
+            {variations.map((v) => (
+              <option key={v}>{v}</option>
+            ))}
+          </select>
+        </label>
+      </div>
+      <button
+        className="button subtle"
+        disabled={!base}
+        onClick={() =>
+          base &&
+          onPick(
+            `Создай вариацию сценария «${base.title}». Исходная ситуация: ${base.context} Цель пользователя: ${base.goal} Что изменить: ${variation}.`.slice(0, 2000),
+          )
+        }
+      >
+        Подставить описание вариации
+      </button>
+    </details>
   );
 }

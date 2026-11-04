@@ -7,6 +7,9 @@ import {
   BriefcaseBusiness,
   Check,
   ChevronRight,
+  Coffee,
+  GraduationCap,
+  Baby,
   Clock3,
   Download,
   Hand,
@@ -14,6 +17,7 @@ import {
   HeartHandshake,
   Layers,
   Stethoscope,
+  Timer,
   TrendingUp,
   History,
   House,
@@ -37,7 +41,8 @@ import {
 import type { LucideIcon } from "lucide-react";
 import { categories, scenarioSchema } from "../shared/types";
 import type { Branch, Difficulty, Message, Scenario } from "../shared/types";
-import { makeCustomScenario, scenarios } from "./domain/engine";
+import { findScenario, makeCustomScenario, scenarios } from "./domain/engine";
+import { personas } from "../shared/simulation";
 import { defaults, readPreferences } from "./lib/preferences";
 import type { Preferences } from "./lib/preferences";
 import { download, duration, readableDate, storage } from "./lib/storage";
@@ -54,6 +59,7 @@ import { outcomeLabels } from "./domain/analysis";
 import { Modes } from "./pages/Modes";
 import type { StartOptions } from "./pages/Modes";
 import { Progress } from "./pages/Progress";
+import { Drills } from "./pages/Drills";
 import { Builder } from "./pages/Builder";
 import { Settings } from "./pages/Settings";
 
@@ -67,17 +73,19 @@ type Page =
   | "recordings"
   | "modes"
   | "progress"
+  | "drills"
   | "practice";
 const navigation: { id: Page; label: string; icon: LucideIcon }[] = [
   { id: "home", label: dictionaries.ru.home, icon: House },
   { id: "catalog", label: dictionaries.ru.catalog, icon: BookOpen },
   { id: "modes", label: "Режимы", icon: Layers },
+  { id: "drills", label: "Короткие тренировки", icon: Timer },
   { id: "builder", label: dictionaries.ru.builder, icon: WandSparkles },
   { id: "history", label: dictionaries.ru.history, icon: History },
   { id: "progress", label: "Прогресс", icon: TrendingUp },
   { id: "favorites", label: dictionaries.ru.favorites, icon: Star },
 ];
-const categoryIcons = [HeartHandshake, Hand, Stethoscope, BriefcaseBusiness, Users, Handshake, ShoppingBag];
+const categoryIcons = [HeartHandshake, Hand, Stethoscope, BriefcaseBusiness, Users, Handshake, ShoppingBag, Coffee, GraduationCap, Baby];
 export const plural = (n: number, [one, few, many]: [string, string, string]) =>
   n % 10 === 1 && n % 100 !== 11
     ? one
@@ -96,6 +104,7 @@ const pageFromHash = (): Page => {
     "recordings",
     "modes",
     "progress",
+    "drills",
     "practice",
   ].includes(hash)
     ? (hash as Page)
@@ -177,6 +186,7 @@ export default function App() {
   const [loadError, setLoadError] = useState("");
   const [search, setSearch] = useState("");
   const [category, setCategory] = useState("Все ситуации");
+  const [personaFilter, setPersonaFilter] = useState("");
   const [showCustom, setShowCustom] = useState(false);
   const [online, setOnline] = useState(navigator.onLine);
   const [updateReady, setUpdateReady] =
@@ -269,10 +279,10 @@ export default function App() {
   function start(
     scenario: Scenario,
     attempt?: Attempt,
-    mode: "offline" | "ai" = "offline",
+    mode?: "offline" | "ai",
     options: StartOptions & { resume?: Message[] } = {},
   ) {
-    setPracticeMode(options.mode ?? mode);
+    setPracticeMode(options.mode ?? mode ?? (prefs.preferAI ? "ai" : "offline"));
     setPracticeOptions(options);
     setSelected(scenario);
     setInitialAttempt(attempt);
@@ -282,10 +292,12 @@ export default function App() {
   const update = (value: Partial<Preferences>) =>
     setPrefs((current) => ({ ...current, ...value }));
   const all = [...scenarios, ...custom];
+  const norm = (v: string) => v.toLowerCase().replace(/ё/g, "е");
   const filtered = all.filter(
     (s) =>
       (category === "Все ситуации" || s.category === category) &&
-      `${s.title} ${s.context} ${s.role} ${s.tag}`.toLowerCase().includes(search.toLowerCase()),
+      (!personaFilter || s.persona === personaFilter) &&
+      norm(`${s.title} ${s.context} ${s.role} ${s.tag}`).includes(norm(search.trim())),
   );
   async function clear() {
     await storage.clear();
@@ -311,7 +323,7 @@ export default function App() {
               exportedAt: new Date().toISOString(),
               attempts,
               favorites,
-              scenarios: all,
+              scenarios: custom,
             },
             null,
             2,
@@ -330,7 +342,9 @@ export default function App() {
       ? "Репетиция"
       : page === "modes"
         ? "Режимы"
-        : page === "progress"
+        : page === "drills"
+          ? "Короткие тренировки"
+          : page === "progress"
           ? "Прогресс"
       : page === "recordings"
         ? "Голосовые записи"
@@ -547,6 +561,16 @@ export default function App() {
                   </span>
                   <ChevronRight size={18} />
                 </button>
+                <button onClick={() => navigate("drills")}>
+                  <span className="mode-icon lavender">
+                    <Timer size={21} />
+                  </span>
+                  <span>
+                    <strong>Две минуты</strong>
+                    <small>Одна реплика под давлением или смена ролей</small>
+                  </span>
+                  <ChevronRight size={18} />
+                </button>
                 <button onClick={() => navigate("builder")}>
                   <span className="mode-icon peach">
                     <WandSparkles size={21} />
@@ -698,6 +722,18 @@ export default function App() {
                     <option key={name}>{name}</option>
                   ))}
                 </select>
+                <select
+                  aria-label="Характер собеседника"
+                  value={personaFilter}
+                  onChange={(e) => setPersonaFilter(e.target.value)}
+                >
+                  <option value="">Любой характер</option>
+                  {personas.map((p) => (
+                    <option key={p.id} value={p.id}>
+                      {p.label}
+                    </option>
+                  ))}
+                </select>
               </div>
               <div className="scenario-grid">
                 {filtered.map((scenario, index) => (
@@ -761,14 +797,16 @@ export default function App() {
             <Modes
               prefs={prefs}
               notify={notify}
-              onStart={(scenario, options) => start(scenario, undefined, options.mode ?? "offline", options)}
+              onStart={(scenario, options) => start(scenario, undefined, options.mode, options)}
             />
           )}
+          {page === "drills" && <Drills notify={notify} prefs={prefs} />}
           {page === "progress" && (
             <Progress
               attempts={attempts}
+              onNavigate={(target) => navigate(target)}
               notify={notify}
-              onStart={(scenario, difficulty) => start(scenario, undefined, "offline", { difficulty })}
+              onStart={(scenario, difficulty) => start(scenario, undefined, undefined, { difficulty })}
               onResume={(attempt, index) =>
                 start(attempt.scenario, undefined, "offline", {
                   difficulty: attempt.difficulty,
@@ -816,6 +854,10 @@ export default function App() {
                     Сохранённые репетиции и возможность попробовать ещё раз.
                   </p>
                 </div>
+                <button className="button subtle" onClick={() => navigate("favorites")}>
+                  <Star size={17} />
+                  Мои фразы{favorites.length ? ` · ${favorites.length}` : ""}
+                </button>
                 <button
                   className="button secondary"
                   disabled={!attempts.length && !favorites.length}
@@ -877,7 +919,7 @@ export default function App() {
                         </button>
                         <button
                           className="button secondary"
-                          onClick={() => start(attempt.scenario)}
+                          onClick={() => start(attempt.scenario.custom ? attempt.scenario : (findScenario(attempt.scenario.id) ?? attempt.scenario))}
                         >
                           Повторить
                         </button>
@@ -994,13 +1036,9 @@ export default function App() {
         <div className="developer-credit">разработчик Artik_HP</div>
       </div>
       <nav className="mobile-nav" aria-label="Мобильная навигация">
-        {[
-          navigation[0],
-          navigation[1],
-          navigation[2],
-          navigation[4],
-          navigation[5],
-        ].map(({ id, label, icon: Icon }) => (
+        {(["home", "catalog", "modes", "history", "progress"] as Page[])
+          .map((pid) => navigation.find((item) => item.id === pid)!)
+          .map(({ id, label, icon: Icon }) => (
           <button
             key={id}
             aria-label={label}

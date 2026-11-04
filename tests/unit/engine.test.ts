@@ -273,7 +273,7 @@ describe("облачный контракт и ИИ-модули", () => {
   });
   it("у каждого модуля свой системный промпт и общие правила безопасности", () => {
     const parsed = aiRequestSchema.parse(request);
-    const prompts = ["dialogue", "coach", "evaluate", "rewrite", "scenario", "validate"].map((mode) =>
+    const prompts = ["dialogue", "coach", "evaluate", "rewrite", "scenario", "validate", "suggest", "ideas", "drill"].map((mode) =>
       systemPrompt({ ...parsed, mode: mode as typeof parsed.mode }),
     );
     expect(new Set(prompts).size).toBe(prompts.length);

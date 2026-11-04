@@ -12,6 +12,9 @@ export const categories = [
   "Семья и родственники",
   "Бизнес и фриланс",
   "Бытовые ситуации",
+  "Друзья и соседи",
+  "Учёба",
+  "Родители и дети",
 ] as const;
 export type Category = (typeof categories)[number];
 /** Названия категорий версии 1.0 остаются читаемыми в истории и импортах. */
@@ -135,6 +138,10 @@ export const nodeKinds = [
   "explain",
   "partial",
   "followup",
+  "deflect",
+  "ultimatum",
+  "warm",
+  "doubt",
   "end",
 ] as const;
 export type NodeKind = (typeof nodeKinds)[number];
@@ -302,6 +309,9 @@ export const aiModes = [
   "evaluate",
   "scenario",
   "validate",
+  "suggest",
+  "ideas",
+  "drill",
 ] as const;
 export type AIMode = (typeof aiModes)[number];
 

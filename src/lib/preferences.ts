@@ -22,6 +22,10 @@ export interface Preferences {
   /** Отправлять распознанный текст без подтверждения. */
   autoSend: boolean;
   speechRate: number;
+  /** Короткая пауза «вдох-выдох» перед каждым ответом. */
+  pauseBeforeReply: boolean;
+  /** Открывать репетиции сразу в режиме живого ИИ-собеседника. */
+  preferAI: boolean;
 }
 export const defaults: Preferences = {
   theme: "light",
@@ -37,6 +41,8 @@ export const defaults: Preferences = {
   handsFree: false,
   autoSend: false,
   speechRate: 1,
+  pauseBeforeReply: false,
+  preferAI: false,
 };
 const bool = (v: unknown, fallback: boolean) => (typeof v === "boolean" ? v : fallback);
 export function readPreferences(): Preferences {
@@ -65,6 +71,8 @@ export function readPreferences(): Preferences {
         typeof value.speechRate === "number" && value.speechRate >= 0.6 && value.speechRate <= 1.6
           ? value.speechRate
           : 1,
+      pauseBeforeReply: bool(value.pauseBeforeReply, defaults.pauseBeforeReply),
+      preferAI: bool(value.preferAI, defaults.preferAI),
     };
   } catch {
     return { ...defaults };

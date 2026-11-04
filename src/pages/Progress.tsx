@@ -64,11 +64,13 @@ export function hardEpisodes(attempts: Attempt[]): Episode[] {
 
 export function Progress({
   attempts,
+  onNavigate,
   onStart,
   onResume,
   notify,
 }: {
   attempts: Attempt[];
+  onNavigate: (page: "favorites" | "builder" | "recordings" | "drills" | "history") => void;
   onStart: (s: Scenario, d: Difficulty) => void;
   onResume: (attempt: Attempt, index: number) => void;
   notify: (t: string) => void;
@@ -116,6 +118,20 @@ export function Progress({
         </div>
         <TrendingUp size={34} />
       </div>
+      <nav className="quick-links" aria-label="Быстрые ссылки">
+        <button className="button subtle" onClick={() => onNavigate("drills")}>
+          Короткие тренировки
+        </button>
+        <button className="button subtle" onClick={() => onNavigate("favorites")}>
+          Мои фразы
+        </button>
+        <button className="button subtle" onClick={() => onNavigate("builder")}>
+          Конструктор фраз
+        </button>
+        <button className="button subtle" onClick={() => onNavigate("recordings")}>
+          Голосовые записи
+        </button>
+      </nav>
       <div className="progress-grid">
         <section className="surface">
           <h2>

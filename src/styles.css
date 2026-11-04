@@ -2914,3 +2914,29 @@ footer {
   .state-panel li { grid-template-columns: 1fr 50px 70px; }
   .safety-notice { flex-direction: column; }
 }
+/* ===================== 2.1 ===================== */
+.breathe { display: flex; align-items: center; gap: 12px; padding: 12px; margin-bottom: 12px; border-radius: 12px; background: var(--soft); }
+.breathe > div { flex: 1; display: grid; gap: 2px; }
+.breathe small { color: var(--muted); font-size: 11px; }
+.breathe-ring { width: 34px; height: 34px; border-radius: 50%; border: 3px solid var(--green); animation: breathe 4s ease-in-out infinite; flex: 0 0 auto; }
+@keyframes breathe { 0%, 100% { transform: scale(.7); opacity: .6; } 50% { transform: scale(1.05); opacity: 1; } }
+@media (prefers-reduced-motion: reduce) { .breathe-ring { animation: none; } }
+.voice-start { width: 100%; justify-content: center; margin-bottom: 10px; }
+.quick-links { display: flex; flex-wrap: wrap; gap: 8px; margin-bottom: 16px; }
+.drill .drill-line { max-width: none; }
+.drill-feedback { display: grid; gap: 10px; padding: 14px; border-radius: 12px; border: 1px solid var(--line); }
+.drill-feedback ul { margin: 0; padding-left: 18px; display: grid; gap: 6px; font-size: 12px; }
+.drill-feedback li.good { color: var(--green); }
+.drill-feedback li.warn { color: var(--danger); }
+.reverse-chat { max-height: none; padding: 0; display: grid; gap: 10px; }
+.catalog-tools select { min-width: 0; }
+.ai-suggestions { border-top: 1px dashed var(--line); padding-top: 10px; }
+.style-tag { display: inline-block; font-size: 9px; text-transform: uppercase; letter-spacing: .05em; padding: 2px 6px; border-radius: 6px; background: var(--soft); margin-right: 4px; }
+.suggest-row { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; justify-content: space-between; margin-bottom: 10px; }
+.suggest-row .checkbox { font-size: 11px; flex: 1 1 220px; }
+.idea-list { list-style: none; padding: 0; display: grid; gap: 8px; }
+.idea-list li { display: grid; gap: 2px; padding: 8px; border: 1px solid var(--line); border-radius: 10px; }
+.idea-list small { color: var(--muted); font-size: 11px; }
+.ideas summary { cursor: pointer; display: flex; gap: 6px; align-items: center; font-weight: 600; font-size: 13px; }
+.stress-steps { list-style: none; padding: 0; display: grid; gap: 10px; }
+.message.user.warn { border: 1px solid var(--danger); }

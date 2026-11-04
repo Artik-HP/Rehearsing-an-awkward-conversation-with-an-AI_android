@@ -22,7 +22,7 @@ function rng(seed: number) {
 
 describe("библиотека сценариев", () => {
   it("содержит не меньше 150 сценариев с уникальными id и названиями", () => {
-    expect(scenarios.length).toBeGreaterThanOrEqual(150);
+    expect(scenarios.length).toBeGreaterThanOrEqual(180);
     expect(new Set(scenarios.map((s) => s.id)).size).toBe(scenarios.length);
     expect(new Set(scenarios.map((s) => s.title)).size).toBe(scenarios.length);
   });
@@ -35,6 +35,9 @@ describe("библиотека сценариев", () => {
       "Семья и родственники": 15,
       "Бизнес и фриланс": 15,
       "Бытовые ситуации": 10,
+      "Друзья и соседи": 10,
+      "Учёба": 10,
+      "Родители и дети": 10,
     };
     for (const category of categories)
       expect(scenarios.filter((s) => s.category === category).length, category).toBeGreaterThanOrEqual(need[category]);

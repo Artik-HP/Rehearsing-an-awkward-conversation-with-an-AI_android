@@ -258,7 +258,7 @@ test("installed service worker reopens the application with network disabled", a
 test("keyboard dialog and accessibility scan on core screens", async ({
   page,
 }) => {
-  for (const route of ["/#home", "/#catalog", "/#builder", "/#settings", "/#modes", "/#progress"]) {
+  for (const route of ["/#home", "/#catalog", "/#builder", "/#settings", "/#modes", "/#progress", "/#drills"]) {
     await page.goto(route);
     await page.locator("h1").waitFor();
     const result = await new AxeBuilder({ page })
@@ -378,4 +378,68 @@ test("crisis wording shows a safe exit with real-help information", async ({ pag
   await expect(page.locator(".safety-notice")).toContainText("112");
   await page.getByRole("button", { name: "Остановить симуляцию" }).click();
   await expect(page.getByText("Ещё один разговор стал понятнее")).toBeVisible();
+});
+test("refusal mode builds a conversation around the user's own request", async ({ page }) => {
+  await page.goto("/#modes");
+  await page.getByRole("tab", { name: "Сказать нет" }).click();
+  await page.getByLabel("Кто просит").selectOption("Коллега");
+  await page.getByLabel("Что вас просят сделать").fill("подменить на дежурстве в воскресенье");
+  await page.getByRole("button", { name: "Начать тренировку отказа" }).click();
+  await expect(page.locator(".message.assistant").first()).toContainText("подменить на дежурстве в воскресенье");
+  await page.getByRole("button", { name: /^Нет, я не смогу подменить/ }).click();
+  await expect(page.locator(".message.assistant")).toHaveCount(2);
+});
+test("stress test runs five pressure lines and reports kept position", async ({ page }) => {
+  await page.goto("/#drills");
+  await page.getByRole("tab", { name: "Стресс-тест" }).click();
+  for (let i = 0; i < 5; i++) {
+    await page.getByLabel("Ответ в стресс-тесте").fill(i === 4 ? "Ладно, как скажешь." : "Нет, мой ответ не изменится.");
+    await page.getByRole("button", { name: "Ответить в стресс-тесте" }).click();
+  }
+  await expect(page.getByText("Позиция сохранена в 4 из 5 ответов.")).toBeVisible();
+});
+test("micro drill gives instant feedback without network", async ({ page }) => {
+  const requests: string[] = [];
+  page.on("request", (r) => r.url().includes("/api/") && requests.push(r.url()));
+  await page.goto("/#drills");
+  await page.getByLabel("Ответ на реплику").fill("Я понимаю, что тебе обидно. Мой ответ остаётся прежним.");
+  await page.getByRole("button", { name: "Ответить", exact: true }).click();
+  await expect(page.getByText("Что видно в ответе")).toBeVisible();
+  await expect(page.locator(".drill-feedback li.good").first()).toBeVisible();
+  expect(requests).toHaveLength(0);
+});
+test("AI reply suggestions work in offline mode only after consent", async ({ page }) => {
+  let body: any;
+  await page.route("**/api/ai", async (route) => {
+    body = route.request().postDataJSON();
+    await route.fulfill({
+      status: 200,
+      contentType: "application/json",
+      body: JSON.stringify({
+        text: "• Нет.",
+        data: {
+          options: [
+            { text: "Спасибо, что спросил, но сегодня я не смогу.", style: "мягко", why: "сохраняет тепло" },
+            { text: "Нет. Мой ответ не изменится.", style: "граница", why: "коротко и ясно" },
+          ],
+        },
+        model: "test/model",
+        estimatedCost: 0.0001,
+        chargedCost: 0.0001,
+        promptTokens: 10,
+        completionTokens: 10,
+      }),
+    });
+  });
+  await page.goto("/");
+  await page.getByRole("button", { name: "Начать репетицию", exact: true }).click();
+  const ask = page.getByRole("button", { name: "Варианты ответа от ИИ" });
+  await expect(ask).toBeDisabled();
+  await page.getByLabel("Разрешаю отправлять текст этой репетиции в OpenRouter для подсказок").check();
+  await ask.click();
+  await expect(page.getByText("Нет. Мой ответ не изменится.")).toBeVisible();
+  expect(body.mode).toBe("suggest");
+  expect(body.messages.at(-1).content).toContain("Предложи варианты");
+  await page.locator(".ai-suggestions .choice-row > button:first-child").nth(1).click();
+  await expect(page.locator(".message.user")).toContainText("Нет. Мой ответ не изменится.");
 });

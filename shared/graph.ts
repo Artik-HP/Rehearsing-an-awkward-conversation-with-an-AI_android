@@ -10,8 +10,8 @@
  */
 import { z } from "zod";
 import { categories, personaIds, scenarioSchema, twistTypes } from "./types.js";
+import { formalByCategory, pools, skillsByCategory } from "./pools.js";
 import type {
-  Category,
   Choice,
   PersonaId,
   Scenario,
@@ -65,167 +65,6 @@ export type Seed = z.infer<typeof seedSchema>;
 /* Общие реплики по категориям                                         */
 /* ------------------------------------------------------------------ */
 
-interface Pool {
-  harsh: string[];
-  concede: string;
-  escalate: string[];
-  withdraw: string[];
-  taken: string;
-  clarify: string[];
-  boundary: string;
-}
-const pools: Record<Category, Pool> = {
-  "Романтические отношения": {
-    harsh: [
-      "Ты вечно думаешь только о себе, и меня это достало.",
-      "С тобой вообще бесполезно о чём-то говорить.",
-    ],
-    concede: "Ладно, забудь. Наверное, я сама себе это придумала… или сам. Неважно.",
-    escalate: [
-      "Знаешь что? Я тоже могу припомнить много всего. Хочешь так разговаривать?",
-      "Отлично, значит, я во всём виноват. Удобно.",
-    ],
-    withdraw: ["…Я не знаю, что на это сказать.", "Давай не сейчас. Я устал(а)."],
-    taken: "Вот и хорошо. Значит, всё остаётся как было.",
-    clarify: [
-      "Подожди. Приведи конкретный пример — когда это было?",
-      "Я не понимаю, о чём именно ты. Что конкретно тебя задело?",
-    ],
-    boundary: "Мне важно, чтобы это не повторялось. Если повторится, я буду прекращать такой разговор.",
-  },
-  "Просьбы, отказы и границы": {
-    harsh: [
-      "Ты постоянно пользуешься людьми. Мне надоело.",
-      "Отстань уже со своими просьбами.",
-    ],
-    concede: "Ну ладно, раз тебе так нужно… сделаю.",
-    escalate: [
-      "Ну и пожалуйста. Я запомню, как ты ко мне относишься.",
-      "Вот, значит, какой ты человек на самом деле.",
-    ],
-    withdraw: ["Понятно. Ну ладно.", "…Ясно. Не буду больше ничего просить."],
-    taken: "Отлично, я знал(а), что на тебя можно рассчитывать!",
-    clarify: [
-      "А почему нет? Объясни нормально, в чём проблема.",
-      "Что именно тебе мешает? Скажи конкретно.",
-    ],
-    boundary: "Мой ответ не изменится. Если разговор продолжится в таком тоне, я его закончу.",
-  },
-  "Врачи и медицина": {
-    harsh: [
-      "Вы меня вообще не слушаете. Зачем я сюда пришёл?",
-      "Вам, видимо, всё равно, что со мной происходит.",
-    ],
-    concede: "Ладно, не буду отнимать у вас время. Как скажете.",
-    escalate: [
-      "Если вы мне не доверяете, давайте так и скажем. У меня очередь пациентов.",
-      "Я не могу работать в таком тоне. Давайте вернёмся к фактам.",
-    ],
-    withdraw: [
-      "Хорошо. Что-то ещё? У нас осталось несколько минут.",
-      "Понятно. Тогда давайте на этом остановимся.",
-    ],
-    taken: "Хорошо, тогда продолжаем по прежнему плану. Следующий пациент.",
-    clarify: [
-      "Опишите точнее: когда это началось, как часто и что вы при этом чувствуете?",
-      "Мне нужна конкретика. Можете привести пример, когда это проявилось?",
-    ],
-    boundary: "Мне важно получить понятный ответ. Я прошу записать мой вопрос в карту.",
-  },
-  "Работа и карьера": {
-    harsh: [
-      "Это просто несправедливо, и вы это прекрасно знаете.",
-      "Похоже, мои результаты здесь вообще никого не интересуют.",
-    ],
-    concede: "Хорошо, понял. Забудем, что я поднимал этот вопрос.",
-    escalate: [
-      "Если вас что-то не устраивает, никто никого не держит.",
-      "Я не собираюсь выслушивать претензии в таком тоне.",
-    ],
-    withdraw: [
-      "Давайте обсудим это в другой раз. Сейчас не время.",
-      "Хм. Я подумаю.",
-    ],
-    taken: "Отлично, что мы друг друга поняли. Тогда работаем как раньше.",
-    clarify: [
-      "Конкретнее, пожалуйста. Какие факты и цифры за этим стоят?",
-      "Приведите пример. Что именно вы имеете в виду?",
-    ],
-    boundary: "Я готов обсуждать задачи, но это решение для меня принципиально.",
-  },
-  "Семья и родственники": {
-    harsh: [
-      "Вы никогда меня не понимали и не поймёте.",
-      "Мне надоело, что в этой семье всё решают за меня.",
-    ],
-    concede: "Ладно, как скажете. Не хочу ссориться.",
-    escalate: [
-      "Вот как ты с родными разговариваешь? Не так мы тебя воспитывали.",
-      "Ну конечно, мы же всегда во всём виноваты.",
-    ],
-    withdraw: ["Делай как знаешь.", "…Хорошо. Больше ничего не скажу."],
-    taken: "Вот и правильно. Семья — это главное.",
-    clarify: [
-      "А что именно тебя не устраивает? Скажи прямо.",
-      "Когда это было? Я что-то не помню такого.",
-    ],
-    boundary: "Я люблю вас, и при этом это решение остаётся за мной.",
-  },
-  "Бизнес и фриланс": {
-    harsh: [
-      "С такими клиентами работать просто невозможно.",
-      "Вы хотите всё и бесплатно — так не бывает.",
-    ],
-    concede: "Хорошо, сделаю в рамках текущей оплаты. Не будем спорить.",
-    escalate: [
-      "Если так, то, может, нам вообще не стоит работать вместе?",
-      "Мне говорили, что с вами будут проблемы. Похоже, так и есть.",
-    ],
-    withdraw: ["Мне нужно посоветоваться. Я вернусь позже.", "Ладно. Я подумаю."],
-    taken: "Отлично, договорились. Тогда жду всё к пятнице.",
-    clarify: [
-      "Обоснуйте, пожалуйста. Из чего складывается эта сумма или срок?",
-      "Приведите конкретику: что именно изменилось?",
-    ],
-    boundary: "Работа за пределами согласованного объёма оплачивается отдельно. Это моё условие.",
-  },
-  "Бытовые ситуации": {
-    harsh: [
-      "Вы вообще понимаете, с кем разговариваете?",
-      "Это безобразие, я буду жаловаться куда только можно.",
-    ],
-    concede: "Ладно, оставим как есть. Не хочу тратить время.",
-    escalate: [
-      "Не повышайте на меня голос. Я тоже человек.",
-      "Если вам не нравится, можете идти в другое место.",
-    ],
-    withdraw: ["Я не уполномочен это решать.", "Подождите… Я не знаю, что вам ответить."],
-    taken: "Вот и хорошо. Всего доброго.",
-    clarify: [
-      "Что конкретно не так? Покажите или опишите точно.",
-      "Когда это произошло? Есть подтверждение?",
-    ],
-    boundary: "Я прошу зафиксировать моё обращение письменно и сообщить срок ответа.",
-  },
-};
-const formalByCategory: Record<Category, boolean> = {
-  "Романтические отношения": false,
-  "Просьбы, отказы и границы": false,
-  "Врачи и медицина": true,
-  "Работа и карьера": true,
-  "Семья и родственники": false,
-  "Бизнес и фриланс": true,
-  "Бытовые ситуации": true,
-};
-const skillsByCategory: Record<Category, Skill[]> = {
-  "Романтические отношения": ["empathy", "clear", "boundary", "question"],
-  "Просьбы, отказы и границы": ["boundary", "clear", "pause"],
-  "Врачи и медицина": ["question", "clear", "summary"],
-  "Работа и карьера": ["clear", "compromise", "summary"],
-  "Семья и родственники": ["boundary", "empathy", "clear"],
-  "Бизнес и фриланс": ["clear", "boundary", "compromise"],
-  "Бытовые ситуации": ["clear", "summary", "boundary"],
-};
 const hash = (s: string) =>
   [...s].reduce((h, c) => (h * 31 + c.charCodeAt(0)) >>> 0, 7);
 const pick = <T,>(list: T[], key: string) => list[hash(key) % list.length];
@@ -253,9 +92,10 @@ const START_OPTIONS = [
   "withdraw",
   "escalate",
   "partial",
+  "deflect",
 ];
 
-/** Превращает семя в полный граф из 20 узлов и проверяет его схемой. */
+/** Превращает семя в полный граф из 24 узлов и проверяет его схемой. */
 export function buildScenario(
   input: Seed,
   extra: Partial<Scenario> = {},
@@ -290,6 +130,11 @@ export function buildScenario(
   const firm = (next: string | string[]) => c(seed.firm, "clear", next);
   const boundaryText = seed.boundary ?? pool.boundary;
   const harsh = pick(pool.harsh, seed.id);
+  const backToTopic = c(
+    t("Давай вернёмся к тому, о чём я говорю. Для меня это важно.", "Давайте вернёмся к моему вопросу. Для меня это важно."),
+    "clear",
+    ["objection", "followup", "partial", "withdraw"],
+  );
   const nodes: Scenario["nodes"] = {
     start: {
       kind: "opening",
@@ -314,14 +159,14 @@ export function buildScenario(
       kind: "guilt",
       text: seed.guilt,
       choices: [
-        firm(["followup", "memory", "partial", "escalate"]),
+        firm(["followup", "memory", "partial", "escalate", "doubt"]),
         c(
           t(
             "Я понимаю, что тебе неприятно это слышать. При этом моё решение остаётся прежним.",
             "Я понимаю, что вам неприятно это слышать. При этом моя позиция остаётся прежней.",
           ),
           "empathy",
-          ["followup", "hidden", "partial"],
+          ["followup", "hidden", "partial", "warm"],
         ),
         c(pool.concede, "concede", "concede"),
         pause,
@@ -331,8 +176,8 @@ export function buildScenario(
       kind: "pressure",
       text: seed.pressure,
       choices: [
-        c(boundaryText, "boundary", ["followup", "escalate", "withdraw", "twist"]),
-        firm(["objection", "followup", "twist"]),
+        c(boundaryText, "boundary", ["followup", "escalate", "withdraw", "twist", "ultimatum"]),
+        firm(["objection", "followup", "twist", "doubt", "deflect"]),
         c(pick(pool.harsh, `${seed.id}-p`), "harsh", "escalate"),
         pause,
       ],
@@ -347,7 +192,14 @@ export function buildScenario(
           "question",
           "hidden",
         ),
-        c("Ну, это сложно объяснить, просто так получается, понимаешь, я не знаю…", "explain", "explain"),
+        c(
+          t(
+            "Ну, это сложно объяснить, просто так получается, понимаешь, я не знаю…",
+            "Ну, это сложно объяснить, просто так получается, я не знаю…",
+          ),
+          "explain",
+          "explain",
+        ),
       ],
     },
     hidden: {
@@ -360,7 +212,7 @@ export function buildScenario(
             "Спасибо, что сказали об этом прямо. Это многое объясняет.",
           ),
           "empathy",
-          ["partial", "followup"],
+          ["partial", "followup", "warm"],
         ),
         c(seed.compromise, "compromise", ["finish", "partial"]),
         firm("followup"),
@@ -370,7 +222,7 @@ export function buildScenario(
       kind: "objection",
       text: seed.objection,
       choices: [
-        firm(["twist", "followup", "partial", "escalate"]),
+        firm(["twist", "followup", "partial", "escalate", "ultimatum", "deflect"]),
         askHidden,
         c(pool.concede, "concede", "concede"),
         c(harsh, "harsh", "escalate"),
@@ -391,7 +243,7 @@ export function buildScenario(
         c(
           "Это справедливое замечание, и мне жаль, что так вышло. И всё же сейчас я прошу о другом.",
           "apology",
-          ["followup", "hidden", "partial"],
+          ["followup", "hidden", "partial", "warm"],
         ),
         c("Не надо переводить стрелки.", "harsh", "escalate"),
       ],
@@ -405,7 +257,7 @@ export function buildScenario(
           "question",
           ["partial", "objection"],
         ),
-        firm(["followup", "no-deal"]),
+        firm(["followup", "no-deal", "ultimatum"]),
         c(seed.compromise, "compromise", ["partial", "finish"]),
         pause,
       ],
@@ -420,7 +272,7 @@ export function buildScenario(
             "Я вижу, что разговор стал напряжённым. Давайте сбавим тон — я хочу договориться, а не спорить.",
           ),
           "empathy",
-          ["objection", "withdraw", "followup", "hidden"],
+          ["objection", "withdraw", "followup", "hidden", "warm"],
         ),
         pause,
         c(pick(pool.harsh, `${seed.id}-e`), "harsh", "no-deal"),
@@ -436,10 +288,10 @@ export function buildScenario(
             "Я не тороплю. Мне правда важно понять вашу позицию.",
           ),
           "question",
-          ["hidden", "followup"],
+          ["hidden", "followup", "warm"],
         ),
         pause,
-        firm(["followup", "no-deal"]),
+        firm(["followup", "no-deal", "deflect"]),
       ],
     },
     concede: {
@@ -474,7 +326,7 @@ export function buildScenario(
           "summary",
           "partial-end",
         ),
-        firm(["finish", "no-deal", "objection"]),
+        firm(["finish", "no-deal", "objection", "doubt"]),
         askHidden,
       ],
     },
@@ -489,6 +341,62 @@ export function buildScenario(
         c(seed.compromise, "compromise", "partial-end"),
         c(boundaryText, "boundary", "no-deal"),
         pause,
+      ],
+    },
+    deflect: {
+      kind: "deflect",
+      text: pick(pool.deflect, seed.id),
+      choices: [
+        backToTopic,
+        c(
+          t("Похоже, тебе неудобно об этом говорить. Что смущает?", "Похоже, вам неудобно об этом говорить. Что смущает?"),
+          "question",
+          ["hidden", "withdraw"],
+        ),
+        c(t("Ладно, давай о другом…", "Хорошо, давайте о другом…"), "concede", "concede"),
+      ],
+    },
+    ultimatum: {
+      kind: "ultimatum",
+      text: pick(pool.ultimatum, seed.id),
+      choices: [
+        c(
+          t(
+            "Я не принимаю решения под ультиматумом. Давай обсудим спокойно — или вернёмся к этому позже.",
+            "Я не готов принимать решение под ультиматумом. Давайте обсудим спокойно или вернёмся к этому позже.",
+          ),
+          "boundary",
+          ["warm", "no-deal", "partial", "followup"],
+        ),
+        c(
+          t("Что стоит за этим «либо — либо»? Что для тебя здесь главное?", "Что стоит за этим условием? Что для вас здесь главное?"),
+          "question",
+          ["hidden", "warm", "objection"],
+        ),
+        c(pool.concede, "concede", "concede"),
+        pause,
+      ],
+    },
+    warm: {
+      kind: "warm",
+      text: pick(pool.warm, seed.id),
+      choices: [
+        c(
+          t("Спасибо, что сказал(а) это. Давай тогда спокойно договоримся.", "Спасибо. Давайте тогда спокойно договоримся."),
+          "empathy",
+          ["partial", "finish", "followup"],
+        ),
+        c(seed.compromise, "compromise", ["finish", "partial-end"]),
+        c(t("Поздно спохватился(ась).", "Поздно вы это поняли."), "harsh", "escalate"),
+      ],
+    },
+    doubt: {
+      kind: "doubt",
+      text: pick(pool.doubt, seed.id),
+      choices: [
+        c(t("Да, я уверен(а). Я это обдумал(а).", "Да, я уверен(а). Я это обдумал(а)."), "clear", ["followup", "partial", "ultimatum"]),
+        c(seed.close, "summary", ["finish", "partial-end"]),
+        c(t("Ну… вообще-то не совсем… может, я и правда тороплюсь…", "Ну… вообще-то не совсем… может, я правда тороплюсь…"), "explain", "concede"),
       ],
     },
     finish: { kind: "end", outcome: "agreement", text: terminalTexts.finish, choices: [], terminal: true },

@@ -84,6 +84,24 @@ export const scenarioOutput = z.object({
   compromise: text(400),
   close: text(400),
 });
+/** AI Reply Suggester — варианты следующей реплики пользователя. */
+export const suggestStyles = ["ясно", "мягко", "эмпатично", "вопрос", "компромисс", "граница", "пауза"] as const;
+export const suggestOutput = z.object({
+  options: z
+    .array(z.object({ text: text(300), style: z.enum(suggestStyles), why: text(200) }))
+    .min(2)
+    .max(4),
+});
+/** AI Scenario Ideas — идеи новых ситуаций. */
+export const ideasOutput = z.object({
+  ideas: z
+    .array(z.object({ title: text(100), description: text(400), category: z.enum(categories), persona: z.enum(personaIds) }))
+    .min(1)
+    .max(6),
+});
+/** AI Drill Line — новая реплика давления для микротренировки. */
+export const drillLineKinds = ["guilt", "pressure", "objection", "twist", "memory", "ultimatum", "doubt", "deflect"] as const;
+export const drillOutput = z.object({ line: text(400), kind: z.enum(drillLineKinds), hint: text(200) });
 /** AI Scenario Validator — проверка реалистичности и безопасности. */
 export const validateOutput = z.object({
   ok: z.boolean(),
@@ -102,6 +120,9 @@ export const outputSchemas = {
   rewrite: rewriteOutput,
   scenario: scenarioOutput,
   validate: validateOutput,
+  suggest: suggestOutput,
+  ideas: ideasOutput,
+  drill: drillOutput,
 } satisfies Record<AIMode, z.ZodType>;
 export type DialogueOutput = z.infer<typeof dialogueOutput>;
 export type CoachOutput = z.infer<typeof coachOutput>;
@@ -109,6 +130,9 @@ export type EvaluateOutput = z.infer<typeof evaluateOutput>;
 export type RewriteOutput = z.infer<typeof rewriteOutput>;
 export type ScenarioOutput = z.infer<typeof scenarioOutput>;
 export type ValidateOutput = z.infer<typeof validateOutput>;
+export type SuggestOutput = z.infer<typeof suggestOutput>;
+export type IdeasOutput = z.infer<typeof ideasOutput>;
+export type DrillOutput = z.infer<typeof drillOutput>;
 
 /** Лимит ответа по модулю: длинный разбор и генерация требуют больше токенов. */
 export const maxTokensFor: Record<AIMode, number> = {
@@ -119,6 +143,9 @@ export const maxTokensFor: Record<AIMode, number> = {
   evaluate: 1400,
   scenario: 1600,
   validate: 600,
+  suggest: 500,
+  ideas: 800,
+  drill: 300,
 };
 
 /** Извлекает первый JSON-объект из ответа (модели иногда оборачивают его в ```json). */

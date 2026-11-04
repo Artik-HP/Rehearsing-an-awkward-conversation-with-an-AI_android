@@ -46,7 +46,7 @@ export const personas: Persona[] = [
       "реагирует ярко, быстро вспыхивает и быстро смягчается, когда чувствует, что его услышали",
     baseline: { irritation: 35, engagement: 70, certainty: 45 },
     sensitivity: { harsh: 1.6, empathy: 1.5, pause: 1.3 },
-    bias: { escalate: 12, guilt: 8, calm: 4 },
+    bias: { warm: 8, escalate: 12, guilt: 8, calm: 4 },
   },
   {
     id: "touchy",
@@ -64,7 +64,7 @@ export const personas: Persona[] = [
       "повторяет просьбу разными словами, проверяет, насколько твёрдо решение, уступки воспринимает как приглашение дожать",
     baseline: { certainty: 70, engagement: 75 },
     sensitivity: { concede: 1.6, explain: 1.5, clear: 0.8, boundary: 0.9 },
-    bias: { pressure: 18, objection: 10, calm: -10 },
+    bias: { doubt: 15, ultimatum: 8, pressure: 18, objection: 10, calm: -10 },
   },
   {
     id: "passive-aggressive",
@@ -73,7 +73,7 @@ export const personas: Persona[] = [
       "не спорит прямо, отвечает колкостями, сарказмом и «да пожалуйста», избегает прямого признания недовольства",
     baseline: { trust: 35, irritation: 40, openness: 30 },
     sensitivity: { question: 1.3, harsh: 1.4, clear: 1.1 },
-    bias: { memory: 10, withdraw: 10, guilt: 8, escalate: -5 },
+    bias: { deflect: 10, memory: 10, withdraw: 10, guilt: 8, escalate: -5 },
   },
   {
     id: "kind-disagreeing",
@@ -82,7 +82,7 @@ export const personas: Persona[] = [
       "тёплый и уважительный, но имеет свою позицию и спокойно её отстаивает; не враг, а другая точка зрения",
     baseline: { trust: 65, irritation: 10, certainty: 60, openness: 50 },
     sensitivity: { empathy: 1.2, compromise: 1.3, harsh: 1.3 },
-    bias: { objection: 15, hidden: 10, escalate: -20 },
+    bias: { warm: 10, objection: 15, hidden: 10, escalate: -20 },
   },
   {
     id: "strict-boss",
@@ -91,7 +91,7 @@ export const personas: Persona[] = [
       "краток, ценит факты и результат, давит сроками и приоритетами, но уважает подготовленную позицию",
     baseline: { trust: 45, certainty: 70, interest: 40 },
     sensitivity: { clear: 1.3, explain: 1.6, harsh: 1.5, concede: 1.3 },
-    bias: { pressure: 12, clarify: 10, objection: 8 },
+    bias: { ultimatum: 10, pressure: 12, clarify: 10, objection: 8 },
   },
   {
     id: "insecure",
@@ -100,7 +100,7 @@ export const personas: Persona[] = [
       "сомневается, боится ошибиться, может согласиться слишком быстро или уйти в оправдания; нуждается в ясности и безопасности",
     baseline: { certainty: 30, threat: 40, trust: 50 },
     sensitivity: { harsh: 1.7, empathy: 1.4, question: 1.2 },
-    bias: { withdraw: 12, hidden: 10, pressure: -12 },
+    bias: { warm: 6, withdraw: 12, hidden: 10, pressure: -12 },
   },
   {
     id: "avoidant",
@@ -109,7 +109,7 @@ export const personas: Persona[] = [
       "старается сменить тему, отшутиться или отложить разговор; не отказывает прямо, но и не договаривается",
     baseline: { engagement: 40, openness: 45, threat: 40 },
     sensitivity: { question: 1.3, pause: 1.2, boundary: 1.3 },
-    bias: { withdraw: 18, partial: 6, escalate: -10 },
+    bias: { deflect: 18, withdraw: 18, partial: 6, escalate: -10 },
   },
   {
     id: "skeptical-doctor",
@@ -127,7 +127,7 @@ export const personas: Persona[] = [
       "торопится, отвечает коротко, может попытаться закончить разговор раньше; хорошо реагирует на структурированные вопросы",
     baseline: { engagement: 35, interest: 40, irritation: 25 },
     sensitivity: { explain: 1.7, question: 1.3, summary: 1.4 },
-    bias: { followup: 10, withdraw: 8, clarify: 8, guilt: -15 },
+    bias: { deflect: 6, followup: 10, withdraw: 8, clarify: 8, guilt: -15 },
   },
   {
     id: "demanding-client",
@@ -136,7 +136,7 @@ export const personas: Persona[] = [
       "хочет больше за те же деньги, торгуется, ссылается на конкурентов и отзывы, но ценит профессиональную определённость",
     baseline: { certainty: 65, trust: 40, openness: 35 },
     sensitivity: { concede: 1.6, clear: 1.2, compromise: 1.2 },
-    bias: { pressure: 14, twist: 10, objection: 10 },
+    bias: { ultimatum: 12, pressure: 14, twist: 10, objection: 10 },
   },
   {
     id: "jealous-partner",
@@ -145,7 +145,7 @@ export const personas: Persona[] = [
       "тревожится о потере близости, задаёт подозрительные вопросы, может вспоминать прошлые эпизоды; за ревностью часто стоит страх, а не злой умысел",
     baseline: { trust: 30, threat: 55, irritation: 35 },
     sensitivity: { empathy: 1.5, harsh: 1.7, boundary: 1.4 },
-    bias: { memory: 14, guilt: 10, hidden: 8 },
+    bias: { ultimatum: 6, memory: 14, guilt: 10, hidden: 8 },
   },
   {
     id: "guilt-tripper",
@@ -154,7 +154,7 @@ export const personas: Persona[] = [
       "напоминает о своих жертвах и помощи, говорит «после всего, что я для тебя сделал», ставит отношения в зависимость от уступки",
     baseline: { certainty: 60, trust: 45 },
     sensitivity: { explain: 1.6, concede: 1.5, apology: 0.8 },
-    bias: { guilt: 25, memory: 12 },
+    bias: { doubt: 8, guilt: 25, memory: 12 },
   },
   {
     id: "compromiser",
@@ -163,7 +163,7 @@ export const personas: Persona[] = [
       "ищет решение, которое устроит обоих, задаёт вопросы об интересах, предлагает варианты, но не отказывается от своих потребностей",
     baseline: { openness: 70, trust: 60, irritation: 10 },
     sensitivity: { compromise: 1.4, question: 1.3, harsh: 1.2 },
-    bias: { partial: 20, hidden: 12, calm: 8, escalate: -20 },
+    bias: { warm: 15, partial: 20, hidden: 12, calm: 8, escalate: -20 },
   },
 ];
 export const personaById = (id?: string) =>
@@ -352,6 +352,14 @@ export function reactionScore(kind: NodeKind, ctx: ReactContext, outcome?: Outco
       return 0.6 * s.openness + 0.2 * s.trust - 0.3 * s.certainty + 5;
     case "followup":
       return 0.3 * s.openness + 0.3 * s.engagement;
+    case "deflect":
+      return 0.4 * (100 - s.engagement) + 0.3 * s.threat - 18;
+    case "ultimatum":
+      return 0.5 * s.certainty + 0.4 * s.irritation - 50 + level * 5;
+    case "warm":
+      return 0.5 * s.trust + 0.4 * s.openness - 0.5 * s.irritation - 12;
+    case "doubt":
+      return 0.5 * s.certainty + 0.2 * (100 - s.trust) - 22;
     case "end":
       if (outcome === "no-deal")
         return 0.5 * s.certainty + 0.35 * s.irritation - 0.35 * s.openness + level * 3;
@@ -390,6 +398,40 @@ export function chooseReaction(
     }
   }
   return best;
+}
+
+/* ------------------------------------------------------------------ */
+/* Повороты в ИИ-режиме                                                 */
+/* ------------------------------------------------------------------ */
+
+export interface TwistContext {
+  /** Уровень 1–5. */
+  level: number;
+  /** Номер реплики пользователя (с 1). */
+  turn: number;
+  /** Сколько поворотов уже было в этой попытке. */
+  used: number;
+  lastWasTwist: boolean;
+  state: SimState;
+  random: () => number;
+}
+/**
+ * Разрешить ли модели неожиданный поворот на этом ходе. Модель сама выбирает тип
+ * поворота по контексту — здесь решается только, уместен ли он сейчас.
+ */
+export function allowTwist(ctx: TwistContext): boolean {
+  if (ctx.level < 3 || ctx.turn < 2 || ctx.lastWasTwist) return false;
+  if (ctx.used >= (ctx.level >= 5 ? 2 : 1)) return false;
+  const s = ctx.state;
+  // Поворот уместен, когда собеседник вовлечён и уверен в позиции (ему есть что
+  // предложить или чем надавить). Когда разговор и так на грани — раздражение или
+  // ощущение угрозы высокие — поворот только перегрузил бы тренировку.
+  let chance = 0.25 + (ctx.level - 3) * 0.1;
+  chance += (s.engagement - 50) / 250 + (s.certainty - 50) / 300;
+  chance -= Math.max(0, s.irritation - 60) / 100 + Math.max(0, s.threat - 65) / 120;
+  // Нижний порог: на высоких уровнях повороты не должны исчезать совсем.
+  chance = Math.max(ctx.level >= 5 ? 0.15 : 0.08, Math.min(0.7, chance));
+  return ctx.random() < chance;
 }
 
 /* ------------------------------------------------------------------ */
