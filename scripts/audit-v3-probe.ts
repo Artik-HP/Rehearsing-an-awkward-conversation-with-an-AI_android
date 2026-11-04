@@ -27,5 +27,5 @@ const output=[];
  output.push({check:'truncated-coach',expectedStatus:502,...result});
 }
 await mkdir('artifacts/audit-v3',{recursive:true});
-await writeFile('artifacts/audit-v3/baseline-probes.json',JSON.stringify({date:new Date().toISOString(),revision:'e24906f',syntheticOnly:true,checks:output},null,2));
+await writeFile('artifacts/audit-v3/after-probes.json',JSON.stringify({date:new Date().toISOString(),revision:'upgrade/rehearsal-v3-working-tree',syntheticOnly:true,checks:output},null,2));
 console.log(JSON.stringify(output,null,2));

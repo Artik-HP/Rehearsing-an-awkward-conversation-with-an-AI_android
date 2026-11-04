@@ -60,6 +60,8 @@ export const messageSchema = z
   })
   .strict();
 export type Message = z.infer<typeof messageSchema> & {
+  /** Local branch snapshot: never sent as a user/assistant message to the provider. */
+  memorySnapshot?: { facts: string[]; twistCount: number };
   nodeId?: string;
   /** Состояние симуляции после этой реплики (только локально). */
   state?: SimState;
@@ -182,6 +184,16 @@ export const personaIds = [
   "jealous-partner",
   "guilt-tripper",
   "compromiser",
+  "open-partner",
+  "reserved-partner",
+  "cautious-partner",
+  "hurt-partner",
+  "conflict-avoiding",
+  "fair-critic",
+  "calm-doctor",
+  "time-pressed-doctor",
+  "direct-colleague",
+  "accountable-partner",
 ] as const;
 export type PersonaId = (typeof personaIds)[number];
 export const twistTypes = [
@@ -228,7 +240,10 @@ export const scenarioSchema = z
   .superRefine((value, ctx) => {
     const ids = Object.keys(value.nodes);
     if (!Object.hasOwn(value.nodes, value.start))
-      ctx.addIssue({ code: "custom", message: "Стартовая реплика отсутствует" });
+      ctx.addIssue({
+        code: "custom",
+        message: "Стартовая реплика отсутствует",
+      });
     if (ids.length > 100) {
       ctx.addIssue({ code: "custom", message: "Допускается до 100 узлов" });
       return;
@@ -263,9 +278,7 @@ export const scenarioSchema = z
         ctx.addIssue({ code: "custom", message: "Нет обязательной ветки" });
     // Каждый узел должен иметь путь к завершению при ЛЮБОМ выборе движка:
     // для $branch/$react все варианты должны уметь завершиться.
-    const canFinish = new Set(
-      ids.filter((id) => value.nodes[id].terminal),
-    );
+    const canFinish = new Set(ids.filter((id) => value.nodes[id].terminal));
     let changed = true;
     while (changed) {
       changed = false;

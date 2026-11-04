@@ -7,7 +7,9 @@ interface NativeBridge {
   request(options: {
     path: string;
     body?: string;
+    requestId: string;
   }): Promise<{ status: number; body: string; retryAfter?: string }>;
+  cancelRequest(options: { requestId: string }): Promise<void>;
   startRecording(options: { bitrate: number }): Promise<void>;
   stopRecording(): Promise<{
     base64: string;

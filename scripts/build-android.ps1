@@ -20,5 +20,13 @@ Push-Location -LiteralPath 'android'
 try { & '.\gradlew.bat' --no-daemon --max-workers=2 '-Dorg.gradle.vfs.watch=false' '-Dorg.gradle.internal.instrumentation.agent=false' assembleDebug lintDebug; if ($LASTEXITCODE -ne 0) { throw 'Android build or lint failed' } }
 finally { Pop-Location }
 New-Item -ItemType Directory -Path 'artifacts/android' -Force | Out-Null
-Copy-Item -LiteralPath 'android/app/build/outputs/apk/debug/app-debug.apk' -Destination 'artifacts/android/rehearsal-2.1.1-debug.apk' -Force
-Get-FileHash -LiteralPath 'artifacts/android/rehearsal-2.1.1-debug.apk' -Algorithm SHA256 | Format-List
+$appVersion = (Get-Content -LiteralPath 'package.json' -Raw | ConvertFrom-Json).version
+if ($appVersion -notmatch '^\d+\.\d+\.\d+(-[a-zA-Z0-9.-]+)?$') { throw 'Invalid application version' }
+$apkTarget = Join-Path $projectRoot "artifacts/android/rehearsal-$appVersion-debug.apk"
+Copy-Item -LiteralPath 'android/app/build/outputs/apk/debug/app-debug.apk' -Destination $apkTarget -Force
+$hashAlgorithm = [System.Security.Cryptography.SHA256]::Create()
+$apkStream = [System.IO.File]::OpenRead($apkTarget)
+try { $apkHash = [System.BitConverter]::ToString($hashAlgorithm.ComputeHash($apkStream)).Replace('-', '').ToLowerInvariant() }
+finally { $apkStream.Dispose(); $hashAlgorithm.Dispose() }
+Write-Output "APK: $apkTarget"
+Write-Output "SHA256: $apkHash"

@@ -109,12 +109,26 @@ export function createApp(options: ServerOptions = {}) {
     }
   });
   app.post("/api/ai", async (req, res, next) => {
+    const control = new AbortController();
+    const disconnect = () => {
+      if (!res.writableFinished) control.abort();
+    };
+    res.on("close", disconnect);
     try {
       if (!req.is("application/json"))
         throw new AIError(415, "Ожидается JSON.");
-      res.json(await gateway.complete(req.body, key(req), options.model));
+      res.json(
+        await gateway.complete(
+          req.body,
+          key(req),
+          options.model,
+          control.signal,
+        ),
+      );
     } catch (error) {
-      next(error);
+      if (!res.destroyed) next(error);
+    } finally {
+      res.off("close", disconnect);
     }
   });
   app.use("/api", (_req, res) => {

@@ -166,6 +166,98 @@ export const personas: Persona[] = [
     bias: { warm: 15, partial: 20, hidden: 12, calm: 8, escalate: -20 },
   },
 ];
+personas.push(
+  {
+    id: "open-partner",
+    label: "Открытый партнёр",
+    behavior:
+      "прямо называет свои потребности, интересуется ответом, допускает несогласие и не обещает компромисс заранее",
+    baseline: { trust: 65, openness: 70, certainty: 60 },
+    sensitivity: { empathy: 1.2, question: 1.3, harsh: 1.4 },
+    bias: { hidden: 18, warm: 12, partial: 14 },
+  },
+  {
+    id: "reserved-partner",
+    label: "Сдержанный партнёр",
+    behavior:
+      "отвечает коротко, просит время подумать, раскрывает подробности постепенно после конкретных вопросов",
+    baseline: { engagement: 40, openness: 35, trust: 45 },
+    sensitivity: { question: 1.4, pause: 1.4, harsh: 1.5 },
+    bias: { withdraw: 20, clarify: 12, hidden: 5 },
+  },
+  {
+    id: "cautious-partner",
+    label: "Осторожный партнёр",
+    behavior:
+      "проверяет, выполнимы ли обещания, возвращается к деталям и согласен на небольшой пробный шаг вместо громких гарантий",
+    baseline: { trust: 40, certainty: 60, openness: 45 },
+    sensitivity: { clear: 1.4, compromise: 1.3 },
+    bias: { doubt: 22, clarify: 18, partial: 10 },
+  },
+  {
+    id: "hurt-partner",
+    label: "Партнёр после обиды",
+    behavior:
+      "описывает конкретный болезненный эпизод, может не принять извинение сразу; обсуждает ответственность без мести и унижений",
+    baseline: { trust: 30, irritation: 45, threat: 50 },
+    sensitivity: { apology: 1.4, empathy: 1.3, harsh: 1.8 },
+    bias: { memory: 22, objection: 12, hidden: 12 },
+  },
+  {
+    id: "conflict-avoiding",
+    label: "Избегающий ссоры",
+    behavior:
+      "старается закончить спор, но может согласиться только внешне; на спокойный уточняющий вопрос объясняет, с чем не согласен",
+    baseline: { certainty: 35, openness: 40, threat: 50 },
+    sensitivity: { pause: 1.5, question: 1.3, harsh: 1.7 },
+    bias: { deflect: 20, withdraw: 15, doubt: 8 },
+  },
+  {
+    id: "fair-critic",
+    label: "Справедливый, но требовательный критик",
+    behavior:
+      "предъявляет конкретную обоснованную претензию, готов признать уточнение; не считает пользователя автоматически правым",
+    baseline: { certainty: 70, trust: 50, irritation: 25 },
+    sensitivity: { apology: 1.5, clear: 1.2, explain: 0.8 },
+    bias: { objection: 22, clarify: 20, partial: 8 },
+  },
+  {
+    id: "calm-doctor",
+    label: "Спокойный врач",
+    behavior:
+      "уточняет вопросы пациента, объясняет порядок обсуждения и проверяет понимание; не выдаёт в симуляции диагнозы или схемы лечения",
+    baseline: { trust: 60, openness: 65, irritation: 10 },
+    sensitivity: { question: 1.5, clear: 1.3 },
+    bias: { clarify: 24, warm: 10, partial: 12 },
+  },
+  {
+    id: "time-pressed-doctor",
+    label: "Врач с ограниченным временем",
+    behavior:
+      "просит назвать главный вопрос и хронологию, предлагает отдельный приём для остальных тем; не подменяет реальную консультацию",
+    baseline: { engagement: 40, certainty: 75, irritation: 25 },
+    sensitivity: { clear: 1.5, summary: 1.5, explain: 0.7 },
+    bias: { clarify: 25, deflect: 12, objection: 8 },
+  },
+  {
+    id: "direct-colleague",
+    label: "Прямой коллега",
+    behavior:
+      "коротко называет ограничения по срокам и ресурсам, спрашивает о приоритетах, не путает деловое несогласие с личным конфликтом",
+    baseline: { certainty: 70, trust: 55, openness: 55 },
+    sensitivity: { clear: 1.4, summary: 1.3, compromise: 1.2 },
+    bias: { objection: 14, partial: 18, clarify: 15 },
+  },
+  {
+    id: "accountable-partner",
+    label: "Партнёр, готовый отвечать за свои действия",
+    behavior:
+      "может признать свою ошибку и предложить исправление, но не принимает на себя всю вину без обсуждения фактов",
+    baseline: { trust: 60, openness: 65, certainty: 55 },
+    sensitivity: { empathy: 1.2, question: 1.3, harsh: 1.5 },
+    bias: { warm: 18, partial: 20, hidden: 10 },
+  },
+);
 export const personaById = (id?: string) =>
   personas.find((p) => p.id === id) ?? personas[0];
 
@@ -184,7 +276,10 @@ const neutral: SimState = {
   certainty: 50,
 };
 /** Чем выше уровень, тем ниже исходные доверие и готовность к компромиссу. */
-export function initialState(persona?: PersonaId, difficulty: Difficulty = "medium"): SimState {
+export function initialState(
+  persona?: PersonaId,
+  difficulty: Difficulty = "medium",
+): SimState {
   const level = levelOf(difficulty);
   const p = personaById(persona);
   const s = { ...neutral, ...p.baseline };
@@ -212,7 +307,13 @@ export const skillEffects: Record<Skill, Partial<SimState>> = {
   apology: { trust: 10, irritation: -10, openness: 5, threat: -5 },
   explain: { interest: -6, certainty: 6, trust: -2 },
   concede: { certainty: 12, openness: -6, trust: 2, threat: -6 },
-  harsh: { irritation: 15, threat: 12, trust: -10, openness: -8, engagement: -6 },
+  harsh: {
+    irritation: 15,
+    threat: 12,
+    trust: -10,
+    openness: -8,
+    engagement: -6,
+  },
 };
 const negativeKeys: StateKey[] = ["irritation", "threat"];
 
@@ -232,12 +333,17 @@ export function applySkill(
     // «Хорошее» для разговора изменение на высоких уровнях даётся труднее,
     // «плохое» — легче.
     const helpful = negativeKeys.includes(key) ? delta < 0 : delta > 0;
-    const levelFactor = helpful ? 1 - 0.1 * (level - 1) : 1 + 0.12 * (level - 1);
+    const levelFactor = helpful
+      ? 1 - 0.1 * (level - 1)
+      : 1 + 0.12 * (level - 1);
     next[key] = clamp(state[key] + delta * sensitivity * levelFactor * weight);
   }
   return next;
 }
-export function applyDelta(state: SimState, delta: Partial<SimState>): SimState {
+export function applyDelta(
+  state: SimState,
+  delta: Partial<SimState>,
+): SimState {
   const next = { ...state };
   for (const key of stateKeys)
     if (typeof delta[key] === "number")
@@ -260,16 +366,41 @@ const rules: [Skill, RegExp][] = [
     "harsh",
     /(ты|вы) (всегда|вечно|никогда)\b|достал|бесишь|бесит|идиот|дура|дурак|заткнись|мне плевать|отстань|отвали|ненормальн|истеричк|сам виноват|сама виновата|какого черта|какого чёрта|задолбал/i,
   ],
-  ["pause", /пауз|вернёмся (к этому )?позже|вернемся (к этому )?позже|давай(те)? остановимся|мне нужно время|возьму время|перерыв/i],
-  ["apology", /прости меня|извини меня|извините меня|я был(а)? не прав|признаю|моя ошибка|я виноват|мне жаль, что я/i],
-  ["concede", /ладно, (сделаю|давай|хорошо)|как скажешь|как скажете|как хочешь|ну ладно|я на всё согласен|уступлю|раз ты так хочешь|забудь, что я сказал/i],
-  ["compromise", /предлагаю|давай(те)? договоримся|вариант|компромисс|готов(а)? (на|к|пойти)|а что если|как насчёт|можем попробовать|пробный/i],
-  ["question", /\?\s*$|что для (тебя|вас)|как (ты|вы) (видишь|видите|думаешь|думаете)|расскажи|объясните|почему (тебе|вам)|что (тебя|вас) (беспокоит|тревожит)/i],
-  ["boundary", /не готов|не буду|не смогу|не позволю|если это повторится|для меня (это )?(граница|неприемлемо)|мне неприятно|прошу не|не согласен|не согласна|моё решение|мой ответ/i],
-  ["empathy", /понимаю|слышу (тебя|вас)|вижу, что|(тебе|вам) (обидно|тяжело|важно|неприятно|страшно)|ценю|спасибо, что/i],
-  ["summary", /итак|подытож|договорились|зафиксируем|запишем|правильно ли я понял/i],
+  [
+    "pause",
+    /пауз|вернёмся (к этому )?позже|вернемся (к этому )?позже|давай(те)? остановимся|мне нужно время|возьму время|перерыв/i,
+  ],
+  [
+    "apology",
+    /прости меня|извини меня|извините меня|я был(а)? не прав|признаю|моя ошибка|я виноват|мне жаль, что я/i,
+  ],
+  [
+    "concede",
+    /ладно, (сделаю|давай|хорошо)|как скажешь|как скажете|как хочешь|ну ладно|я на всё согласен|уступлю|раз ты так хочешь|забудь, что я сказал/i,
+  ],
+  [
+    "compromise",
+    /предлагаю|давай(те)? договоримся|вариант|компромисс|готов(а)? (на|к|пойти)|а что если|как насчёт|можем попробовать|пробный/i,
+  ],
+  [
+    "question",
+    /\?\s*$|что для (тебя|вас)|как (ты|вы) (видишь|видите|думаешь|думаете)|расскажи|объясните|почему (тебе|вам)|что (тебя|вас) (беспокоит|тревожит)/i,
+  ],
+  [
+    "boundary",
+    /не готов|не буду|не смогу|не позволю|если это повторится|для меня (это )?(граница|неприемлемо)|мне неприятно|прошу не|не согласен|не согласна|моё решение|мой ответ/i,
+  ],
+  [
+    "empathy",
+    /понимаю|слышу (тебя|вас)|вижу, что|(тебе|вам) (обидно|тяжело|важно|неприятно|страшно)|ценю|спасибо, что/i,
+  ],
+  [
+    "summary",
+    /итак|подытож|договорились|зафиксируем|запишем|правильно ли я понял/i,
+  ],
 ];
-const excuseMarkers = /извини|прости|потому что|просто я|мне неудобно|понимаешь, я|дело в том/gi;
+const excuseMarkers =
+  /извини|прости|потому что|просто я|мне неудобно|понимаешь, я|дело в том/gi;
 
 export function classifyReply(text: string): Classification {
   const found: Skill[] = [];
@@ -297,7 +428,8 @@ export function applyReply(
   difficulty?: Difficulty,
 ): SimState {
   return c.skills.reduce(
-    (s, skill, i) => applySkill(s, skill, persona, difficulty, i === 0 ? 1 : 0.5),
+    (s, skill, i) =>
+      applySkill(s, skill, persona, difficulty, i === 0 ? 1 : 0.5),
     state,
   );
 }
@@ -322,12 +454,23 @@ export const maxTurnsFor = (d: Difficulty) => 4 + levelOf(d) * 2;
 const closingKinds: NodeKind[] = ["followup", "partial", "end"];
 
 /** Оценка того, насколько тип реакции правдоподобен при текущем состоянии. */
-export function reactionScore(kind: NodeKind, ctx: ReactContext, outcome?: Outcome): number {
+export function reactionScore(
+  kind: NodeKind,
+  ctx: ReactContext,
+  outcome?: Outcome,
+): number {
   const s = ctx.state;
   const level = levelOf(ctx.difficulty);
   switch (kind) {
     case "calm":
-      return 0.4 * s.trust + 0.4 * s.openness - 0.5 * s.irritation - 0.3 * s.certainty + 45 - level * 6;
+      return (
+        0.4 * s.trust +
+        0.4 * s.openness -
+        0.5 * s.irritation -
+        0.3 * s.certainty +
+        45 -
+        level * 6
+      );
     case "guilt":
       return 0.3 * s.threat + 0.25 * (100 - s.trust) + 0.15 * s.certainty;
     case "pressure":
@@ -341,7 +484,9 @@ export function reactionScore(kind: NodeKind, ctx: ReactContext, outcome?: Outco
     case "memory":
       return 0.35 * (100 - s.trust) + 0.2 * s.irritation;
     case "twist":
-      return ctx.twistsEnabled && level >= 3 ? 30 + 0.2 * s.interest + level * 4 : -1000;
+      return ctx.twistsEnabled && level >= 3
+        ? 30 + 0.2 * s.interest + level * 4
+        : -1000;
     case "escalate":
       return 0.85 * s.irritation + 0.3 * s.threat - 45;
     case "withdraw":
@@ -362,9 +507,21 @@ export function reactionScore(kind: NodeKind, ctx: ReactContext, outcome?: Outco
       return 0.5 * s.certainty + 0.2 * (100 - s.trust) - 22;
     case "end":
       if (outcome === "no-deal")
-        return 0.5 * s.certainty + 0.35 * s.irritation - 0.35 * s.openness + level * 3;
-      if (outcome === "partial") return 0.4 * s.openness + 0.15 * s.certainty + 10;
-      return 0.5 * s.openness + 0.3 * s.trust - 0.3 * s.irritation - 0.2 * s.certainty + 15;
+        return (
+          0.5 * s.certainty +
+          0.35 * s.irritation -
+          0.35 * s.openness +
+          level * 3
+        );
+      if (outcome === "partial")
+        return 0.4 * s.openness + 0.15 * s.certainty + 10;
+      return (
+        0.5 * s.openness +
+        0.3 * s.trust -
+        0.3 * s.irritation -
+        0.2 * s.certainty +
+        15
+      );
     default:
       return 0;
   }
@@ -428,7 +585,8 @@ export function allowTwist(ctx: TwistContext): boolean {
   // ощущение угрозы высокие — поворот только перегрузил бы тренировку.
   let chance = 0.25 + (ctx.level - 3) * 0.1;
   chance += (s.engagement - 50) / 250 + (s.certainty - 50) / 300;
-  chance -= Math.max(0, s.irritation - 60) / 100 + Math.max(0, s.threat - 65) / 120;
+  chance -=
+    Math.max(0, s.irritation - 60) / 100 + Math.max(0, s.threat - 65) / 120;
   // Нижний порог: на высоких уровнях повороты не должны исчезать совсем.
   chance = Math.max(ctx.level >= 5 ? 0.15 : 0.08, Math.min(0.7, chance));
   return ctx.random() < chance;
@@ -448,7 +606,13 @@ export const stateLabels: Record<StateKey, string> = {
   certainty: "Уверенность в своей позиции",
 };
 export function describeLevel(value: number): string {
-  return value >= 75 ? "высокое" : value >= 55 ? "заметное" : value >= 35 ? "умеренное" : "низкое";
+  return value >= 75
+    ? "высокое"
+    : value >= 55
+      ? "заметное"
+      : value >= 35
+        ? "умеренное"
+        : "низкое";
 }
 export function describeChange(before: SimState, after: SimState): string[] {
   return stateKeys

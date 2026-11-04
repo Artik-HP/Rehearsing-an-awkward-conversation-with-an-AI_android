@@ -107,9 +107,9 @@ describe("Conversation Engine 2.0", () => {
     expect(touchy.irritation).toBeGreaterThan(rational.irritation);
     expect(Object.values(applySkill({ ...s, irritation: 99 }, "harsh", "touchy", "extreme")).every((v) => v <= 100)).toBe(true);
   });
-  it("определено 15 гибких архетипов", () => {
-    expect(personas).toHaveLength(15);
-    expect(new Set(personas.map((p) => p.id)).size).toBe(15);
+  it("определено 25 гибких архетипов с сохранением старых идентификаторов", () => {
+    expect(personas).toHaveLength(25);
+    expect(new Set(personas.map((p) => p.id)).size).toBe(25);
   });
   it("классификатор объясняет найденные маркеры", () => {
     expect(classifyReply("Что для тебя здесь самое важное?").primary).toBe("question");

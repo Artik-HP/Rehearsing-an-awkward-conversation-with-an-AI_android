@@ -9,44 +9,54 @@ import {
   Star,
   X,
 } from "lucide-react";
-import { stateKeys } from "../../shared/types";
 import type { Message, SimState } from "../../shared/types";
-import { describeLevel, stateLabels } from "../../shared/simulation";
+import { describeLevel } from "../../shared/simulation";
+import { emotionalState, emotionLabels } from "../../shared/emotional-engine";
+import type { CharacterEmotion } from "../../shared/emotional-engine";
 import type { EvaluateOutput } from "../../shared/ai-schemas";
 import { outcomeLabels } from "../domain/analysis";
 import type { Report } from "../domain/analysis";
 import type { Branch } from "../lib/storage";
+import { conversationSafety } from "../../shared/conversation-safety";
 
 /* ------------------------------------------------------------------ */
 /* Безопасность                                                        */
 /* ------------------------------------------------------------------ */
 
-const crisis =
-  /суицид|покончить с собой|не хочу (больше )?жить|убить себя|причинить себе вред|навредить себе|передозир|выпил[аи]? (все|много) таблет|самоповрежд|порезать себя|жить не хочется/i;
-export const needsSafety = (text: string) => crisis.test(text);
+export const needsSafety = (text: string) => conversationSafety(text).pause;
 
-export function SafetyNotice({ onStop, onClose }: { onStop: () => void; onClose: () => void }) {
+export function SafetyNotice({
+  onStop,
+  onClose,
+}: {
+  onStop: () => void;
+  onClose: () => void;
+}) {
   return (
     <div className="safety-notice" role="alert">
       <LifeBuoy size={22} />
       <div>
         <strong>Похоже, речь может идти о реальной опасности</strong>
         <p>
-          Эта репетиция — тренажёр общения и не может помочь в кризисе. Если сейчас есть мысли о
-          причинении себе вреда, сильная боль, признаки передозировки или опасные симптомы —
-          позвоните в экстренные службы <b>112</b> или обратитесь за срочной медицинской помощью.
-          Можно также поговорить с близким человеком или специалистом по психологической помощи.
+          Обычная симуляция приостановлена. Если угроза, насилие или опасные
+          симптомы реальны, обратитесь к местным экстренным службам или за
+          срочной медицинской помощью. При возможности свяжитесь с человеком,
+          который поможет обеспечить безопасность.
         </p>
         <div className="button-row">
           <button className="button primary" onClick={onStop}>
             Остановить симуляцию
           </button>
           <button className="button subtle" onClick={onClose}>
-            Это часть сценария, продолжить
+            Вернуться к редактированию текста
           </button>
         </div>
       </div>
-      <button className="icon-button" aria-label="Скрыть предупреждение" onClick={onClose}>
+      <button
+        className="icon-button"
+        aria-label="Скрыть предупреждение"
+        onClick={onClose}
+      >
         <X size={16} />
       </button>
     </div>
@@ -57,7 +67,19 @@ export function SafetyNotice({ onStop, onClose }: { onStop: () => void; onClose:
 /* Состояние собеседника                                                */
 /* ------------------------------------------------------------------ */
 
-export function StatePanel({ state, previous }: { state: SimState; previous?: SimState }) {
+export function StatePanel({
+  state,
+  previous,
+  turn = 0,
+}: {
+  state: SimState;
+  previous?: SimState;
+  turn?: number;
+}) {
+  const current = emotionalState(state, turn);
+  const prior = previous
+    ? emotionalState(previous, Math.max(0, turn - 1))
+    : undefined;
   return (
     <div className="state-panel">
       <div className="section-label">
@@ -65,25 +87,28 @@ export function StatePanel({ state, previous }: { state: SimState; previous?: Si
         Модель собеседника
       </div>
       <ul>
-        {stateKeys.map((key) => {
-          const delta = previous ? state[key] - previous[key] : 0;
-          return (
-            <li key={key}>
-              <span>{stateLabels[key]}</span>
-              <span className="state-bar" aria-hidden="true">
-                <i style={{ width: `${state[key]}%` }} />
-              </span>
-              <b>
-                {describeLevel(state[key])}
-                {Math.abs(delta) >= 5 ? (delta > 0 ? " ↑" : " ↓") : ""}
-              </b>
-            </li>
-          );
-        })}
+        {(Object.keys(emotionLabels) as (keyof CharacterEmotion)[]).map(
+          (key) => {
+            const delta = prior ? current[key] - prior[key] : 0;
+            return (
+              <li key={key}>
+                <span>{emotionLabels[key]}</span>
+                <span className="state-bar" aria-hidden="true">
+                  <i style={{ width: `${current[key]}%` }} />
+                </span>
+                <b>
+                  {describeLevel(current[key])}
+                  {Math.abs(delta) >= 5 ? (delta > 0 ? " ↑" : " ↓") : ""}
+                </b>
+              </li>
+            );
+          },
+        )}
       </ul>
       <small>
-        Это условные параметры игровой модели, которые управляют поведением виртуального
-        персонажа. Они не измеряют эмоции реальных людей и не являются диагностикой.
+        Это условные параметры игровой модели, которые управляют поведением
+        виртуального персонажа. Они не измеряют эмоции реальных людей и не
+        являются диагностикой.
       </small>
     </div>
   );
@@ -92,9 +117,11 @@ export function StatePanel({ state, previous }: { state: SimState; previous?: Si
 export function MemoryPanel({
   items,
   onRemove,
+  onEdit,
 }: {
   items: string[];
   onRemove?: (index: number) => void;
+  onEdit?: (index: number, text: string) => void;
 }) {
   if (!items.length) return null;
   return (
@@ -105,17 +132,35 @@ export function MemoryPanel({
       </div>
       <ul>
         {items.map((item, i) => (
-          <li key={`${i}-${item.slice(0, 10)}`}>
-            <span>{item}</span>
+          <li key={i}>
+            {onEdit ? (
+              <textarea
+                aria-label={`Исправить пункт памяти ${i + 1}`}
+                maxLength={300}
+                rows={2}
+                value={item}
+                onChange={(event) => onEdit(i, event.target.value)}
+              />
+            ) : (
+              <span>{item}</span>
+            )}
             {onRemove && (
-              <button className="icon-button" aria-label={`Удалить факт ${i + 1}`} onClick={() => onRemove(i)}>
+              <button
+                className="icon-button"
+                aria-label={`Удалить факт ${i + 1}`}
+                onClick={() => onRemove(i)}
+              >
                 <X size={13} />
               </button>
             )}
           </li>
         ))}
       </ul>
-      <small>Собеседник учитывает эти факты внутри сценария, чтобы не противоречить себе.</small>
+      <small>
+        Это заметки вымышленного персонажа, включая предположения ИИ. Они не
+        являются установленными фактами о реальных людях. Их можно исправить или
+        удалить.
+      </small>
     </div>
   );
 }
@@ -133,8 +178,20 @@ export function OutcomesPanel({
 }) {
   if (!branches.length) return null;
   const rows = [
-    ...branches.map((b) => ({ label: b.label, from: b.fromIndex, messages: b.messages, outcome: b.outcome, state: b.finalState })),
-    { label: "Текущая попытка", from: branches.at(-1)!.fromIndex, messages: current.messages, outcome: current.outcome, state: current.state },
+    ...branches.map((b) => ({
+      label: b.label,
+      from: b.fromIndex,
+      messages: b.messages,
+      outcome: b.outcome,
+      state: b.finalState,
+    })),
+    {
+      label: "Текущая попытка",
+      from: branches.at(-1)!.fromIndex,
+      messages: current.messages,
+      outcome: current.outcome,
+      state: current.state,
+    },
   ];
   return (
     <section className="outcomes">
@@ -142,8 +199,8 @@ export function OutcomesPanel({
         <GitBranch size={20} /> Один разговор — несколько исходов
       </h2>
       <p className="muted">
-        Сравнение показывает, как менялись реакции виртуального собеседника на разные
-        формулировки. Это не прогноз поведения реального человека.
+        Сравнение показывает, как менялись реакции виртуального собеседника на
+        разные формулировки. Это не прогноз поведения реального человека.
       </p>
       <div className="outcome-grid">
         {rows.map((row) => {
@@ -162,12 +219,15 @@ export function OutcomesPanel({
               </p>
               <p>
                 <small>Итог</small>
-                {row.outcome ? outcomeLabels[row.outcome as keyof typeof outcomeLabels] : "не завершено"}
+                {row.outcome
+                  ? outcomeLabels[row.outcome as keyof typeof outcomeLabels]
+                  : "не завершено"}
               </p>
               {row.state && (
                 <p className="state-line">
-                  Доверие: {describeLevel(row.state.trust)} · раздражение: {describeLevel(row.state.irritation)} ·
-                  готовность к компромиссу: {describeLevel(row.state.openness)}
+                  Доверие: {describeLevel(row.state.trust)} · раздражение:{" "}
+                  {describeLevel(row.state.irritation)} · готовность к
+                  компромиссу: {describeLevel(row.state.openness)}
                 </p>
               )}
             </article>
@@ -182,7 +242,15 @@ export function OutcomesPanel({
 /* Разбор                                                               */
 /* ------------------------------------------------------------------ */
 
-function QuoteList({ title, items, tone }: { title: string; items: { quote: string; note: string }[]; tone: string }) {
+function QuoteList({
+  title,
+  items,
+  tone,
+}: {
+  title: string;
+  items: { quote: string; note: string }[];
+  tone: string;
+}) {
   if (!items.length) return null;
   return (
     <div className={`quote-list ${tone}`}>
@@ -198,7 +266,13 @@ function QuoteList({ title, items, tone }: { title: string; items: { quote: stri
     </div>
   );
 }
-export function ReportView({ report, onSavePhrase }: { report: Report; onSavePhrase: (text: string) => void }) {
+export function ReportView({
+  report,
+  onSavePhrase,
+}: {
+  report: Report;
+  onSavePhrase: (text: string) => void;
+}) {
   return (
     <div className="report">
       <div className="report-goal">
@@ -227,14 +301,33 @@ export function ReportView({ report, onSavePhrase }: { report: Report; onSavePhr
               <li key={f}>{f}</li>
             ))}
           </ul>
-          <small>Это предположения по тексту. Приложение не знает намерений реальных людей.</small>
+          <small>
+            Это предположения по тексту. Приложение не знает намерений реальных
+            людей.
+          </small>
         </div>
       </div>
       <QuoteList title="Что помогло" items={report.helped} tone="good" />
-      <QuoteList title="Что могло усилить конфликт" items={report.risky} tone="warn" />
-      <QuoteList title="Где появились оправдания" items={report.justifying} tone="warn" />
-      <QuoteList title="Где была уступка" items={report.overConceding} tone="warn" />
-      <QuoteList title="Где была лишняя жёсткость" items={report.harsh} tone="warn" />
+      <QuoteList
+        title="Что могло усилить конфликт"
+        items={report.risky}
+        tone="warn"
+      />
+      <QuoteList
+        title="Где появились оправдания"
+        items={report.justifying}
+        tone="warn"
+      />
+      <QuoteList
+        title="Где была уступка"
+        items={report.overConceding}
+        tone="warn"
+      />
+      <QuoteList
+        title="Где была лишняя жёсткость"
+        items={report.harsh}
+        tone="warn"
+      />
       {report.misunderstandings.length > 0 && (
         <div className="quote-list">
           <h3>Где возникло непонимание</h3>
@@ -248,7 +341,8 @@ export function ReportView({ report, onSavePhrase }: { report: Report; onSavePhr
       {report.reactions.length > 0 && (
         <details className="reactions">
           <summary>
-            <MessageSquareQuote size={16} /> Как собеседник реагировал на ключевые реплики
+            <MessageSquareQuote size={16} /> Как собеседник реагировал на
+            ключевые реплики
           </summary>
           <ol>
             {report.reactions.map((r, i) => (
@@ -265,7 +359,11 @@ export function ReportView({ report, onSavePhrase }: { report: Report; onSavePhr
         {report.improved.map((phrase, i) => (
           <div key={phrase} className="improved-row">
             <span>{phrase}</span>
-            <button className="icon-button" aria-label={`Сохранить улучшенную фразу ${i + 1}`} onClick={() => onSavePhrase(phrase)}>
+            <button
+              className="icon-button"
+              aria-label={`Сохранить улучшенную фразу ${i + 1}`}
+              onClick={() => onSavePhrase(phrase)}
+            >
               <Star size={15} />
             </button>
           </div>
@@ -275,9 +373,11 @@ export function ReportView({ report, onSavePhrase }: { report: Report; onSavePhr
   );
 }
 export function EvaluationView({ data }: { data: EvaluateOutput }) {
-  const block = (title: string, items: { quote: string; note: string }[], tone: string) => (
-    <QuoteList title={title} items={items} tone={tone} />
-  );
+  const block = (
+    title: string,
+    items: { quote: string; note: string }[],
+    tone: string,
+  ) => <QuoteList title={title} items={items} tone={tone} />;
   return (
     <div className="report ai-eval">
       <div className="report-goal">
@@ -293,11 +393,19 @@ export function EvaluationView({ data }: { data: EvaluateOutput }) {
       <div className="facts-split">
         <div>
           <h3>Факты</h3>
-          <ul>{data.facts.map((f) => <li key={f}>{f}</li>)}</ul>
+          <ul>
+            {data.facts.map((f) => (
+              <li key={f}>{f}</li>
+            ))}
+          </ul>
         </div>
         <div>
           <h3>Интерпретации</h3>
-          <ul>{data.interpretations.map((f) => <li key={f}>{f}</li>)}</ul>
+          <ul>
+            {data.interpretations.map((f) => (
+              <li key={f}>{f}</li>
+            ))}
+          </ul>
         </div>
       </div>
       {block("Помогло", data.helped, "good")}
@@ -333,7 +441,15 @@ export function EvaluationView({ data }: { data: EvaluateOutput }) {
     </div>
   );
 }
-export function CopyBlock({ title, text, onSave }: { title: string; text: string; onSave?: () => void }) {
+export function CopyBlock({
+  title,
+  text,
+  onSave,
+}: {
+  title: string;
+  text: string;
+  onSave?: () => void;
+}) {
   const [copied, setCopied] = useState(false);
   return (
     <section className="memo">

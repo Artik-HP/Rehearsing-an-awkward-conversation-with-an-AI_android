@@ -85,8 +85,22 @@ const navigation: { id: Page; label: string; icon: LucideIcon }[] = [
   { id: "progress", label: "Прогресс", icon: TrendingUp },
   { id: "favorites", label: dictionaries.ru.favorites, icon: Star },
 ];
-const categoryIcons = [HeartHandshake, Hand, Stethoscope, BriefcaseBusiness, Users, Handshake, ShoppingBag, Coffee, GraduationCap, Baby];
-export const plural = (n: number, [one, few, many]: [string, string, string]) =>
+const categoryIcons = [
+  HeartHandshake,
+  Hand,
+  Stethoscope,
+  BriefcaseBusiness,
+  Users,
+  Handshake,
+  ShoppingBag,
+  Coffee,
+  GraduationCap,
+  Baby,
+];
+export const plural = (
+  n: number,
+  [one, few, many]: [string, string, string],
+) =>
   n % 10 === 1 && n % 100 !== 11
     ? one
     : n % 10 >= 2 && n % 10 <= 4 && (n % 100 < 10 || n % 100 >= 20)
@@ -176,14 +190,25 @@ export default function App() {
   const [prefs, setPrefs] = useState<Preferences>(readPreferences);
   const [selected, setSelected] = useState<Scenario | null>(null);
   const [initialAttempt, setInitialAttempt] = useState<Attempt>();
-  const [practiceMode, setPracticeMode] = useState<'offline'|'ai'>('offline');
+  const [practiceMode, setPracticeMode] = useState<"offline" | "ai">("offline");
   const [practiceKey, setPracticeKey] = useState(0);
-  const [practiceOptions, setPracticeOptions] = useState<StartOptions & { resume?: Message[] }>({});
+  const [practiceOptions, setPracticeOptions] = useState<
+    StartOptions & { resume?: Message[] }
+  >({});
   const [attempts, setAttempts] = useState<Attempt[]>([]);
   const [favorites, setFavorites] = useState<Favorite[]>([]);
   const [custom, setCustom] = useState<Scenario[]>([]);
   const [toast, setToast] = useState("");
   const [loadError, setLoadError] = useState("");
+  useEffect(() => {
+    const blocked = () =>
+      setLoadError(
+        "Обновление локального хранилища ожидает закрытия другой вкладки приложения. Закройте старую вкладку и повторите запуск.",
+      );
+    window.addEventListener("rehearsal-storage-blocked", blocked);
+    return () =>
+      window.removeEventListener("rehearsal-storage-blocked", blocked);
+  }, []);
   const [search, setSearch] = useState("");
   const [category, setCategory] = useState("Все ситуации");
   const [personaFilter, setPersonaFilter] = useState("");
@@ -282,7 +307,9 @@ export default function App() {
     mode?: "offline" | "ai",
     options: StartOptions & { resume?: Message[] } = {},
   ) {
-    setPracticeMode(options.mode ?? mode ?? (prefs.preferAI ? "ai" : "offline"));
+    setPracticeMode(
+      options.mode ?? mode ?? (prefs.preferAI ? "ai" : "offline"),
+    );
     setPracticeOptions(options);
     setSelected(scenario);
     setInitialAttempt(attempt);
@@ -297,10 +324,13 @@ export default function App() {
     (s) =>
       (category === "Все ситуации" || s.category === category) &&
       (!personaFilter || s.persona === personaFilter) &&
-      norm(`${s.title} ${s.context} ${s.role} ${s.tag}`).includes(norm(search.trim())),
+      norm(`${s.title} ${s.context} ${s.role} ${s.tag}`).includes(
+        norm(search.trim()),
+      ),
   );
   async function clear() {
     await storage.clear();
+    window.dispatchEvent(new Event("rehearsal-data-cleared"));
     await secrets.clear();
     localStorage.removeItem("rehearsal-settings");
     setPrefs({ ...defaults });
@@ -319,11 +349,13 @@ export default function App() {
         [
           JSON.stringify(
             {
-              version: 1,
+              version: 3,
               exportedAt: new Date().toISOString(),
               attempts,
               favorites,
               scenarios: custom,
+              scenarioMemory: await storage.scenarioMemories(),
+              notes: await storage.notes(),
             },
             null,
             2,
@@ -345,12 +377,12 @@ export default function App() {
         : page === "drills"
           ? "Короткие тренировки"
           : page === "progress"
-          ? "Прогресс"
-      : page === "recordings"
-        ? "Голосовые записи"
-        : page === "settings"
-          ? "Настройки"
-          : navigation.find((item) => item.id === page)?.label;
+            ? "Прогресс"
+            : page === "recordings"
+              ? "Голосовые записи"
+              : page === "settings"
+                ? "Настройки"
+                : navigation.find((item) => item.id === page)?.label;
   return (
     <div className="app-shell">
       <a
@@ -539,7 +571,7 @@ export default function App() {
                 </button>
                 <button
                   onClick={() => {
-                    start(scenarios[0], undefined, 'ai');
+                    start(scenarios[0], undefined, "ai");
                   }}
                 >
                   <span className="mode-icon lavender">
@@ -617,16 +649,22 @@ export default function App() {
                   })}
                 </div>
                 <div className="scenario-grid home-grid">
-                  {["refuse-favor", "partner-attention", "doctor-explain-diagnosis", "salary"].map((sid) => all.find((s) => s.id === sid)!).filter(Boolean).map(
-                    (scenario, index) => (
+                  {[
+                    "refuse-favor",
+                    "partner-attention",
+                    "doctor-explain-diagnosis",
+                    "salary",
+                  ]
+                    .map((sid) => all.find((s) => s.id === sid)!)
+                    .filter(Boolean)
+                    .map((scenario, index) => (
                       <ScenarioCard
                         key={scenario.id}
                         scenario={scenario}
                         index={index}
                         onStart={start}
                       />
-                    ),
-                  )}
+                    ))}
                 </div>
               </section>
               <section className="home-bottom">
@@ -689,7 +727,9 @@ export default function App() {
                   </span>
                   <h1>Выберите разговор</h1>
                   <p>
-                    {all.length} {plural(all.length, ["ситуация", "ситуации", "ситуаций"])}, которые можно пройти в своём темпе.
+                    {all.length}{" "}
+                    {plural(all.length, ["ситуация", "ситуации", "ситуаций"])},
+                    которые можно пройти в своём темпе.
                   </p>
                 </div>
                 <button
@@ -797,7 +837,9 @@ export default function App() {
             <Modes
               prefs={prefs}
               notify={notify}
-              onStart={(scenario, options) => start(scenario, undefined, options.mode, options)}
+              onStart={(scenario, options) =>
+                start(scenario, undefined, options.mode, options)
+              }
             />
           )}
           {page === "drills" && <Drills notify={notify} prefs={prefs} />}
@@ -806,7 +848,9 @@ export default function App() {
               attempts={attempts}
               onNavigate={(target) => navigate(target)}
               notify={notify}
-              onStart={(scenario, difficulty) => start(scenario, undefined, undefined, { difficulty })}
+              onStart={(scenario, difficulty) =>
+                start(scenario, undefined, undefined, { difficulty })
+              }
               onResume={(attempt, index) =>
                 start(attempt.scenario, undefined, "offline", {
                   difficulty: attempt.difficulty,
@@ -825,7 +869,9 @@ export default function App() {
               initialAttempt={initialAttempt}
               initialMode={practiceMode}
               initialBranch={practiceOptions.branch as Branch | undefined}
-              initialDifficulty={practiceOptions.difficulty as Difficulty | undefined}
+              initialDifficulty={
+                practiceOptions.difficulty as Difficulty | undefined
+              }
               resume={practiceOptions.resume}
               extras={practiceOptions.extras as DoctorExtras | undefined}
               onSaved={() => void refresh()}
@@ -854,7 +900,10 @@ export default function App() {
                     Сохранённые репетиции и возможность попробовать ещё раз.
                   </p>
                 </div>
-                <button className="button subtle" onClick={() => navigate("favorites")}>
+                <button
+                  className="button subtle"
+                  onClick={() => navigate("favorites")}
+                >
                   <Star size={17} />
                   Мои фразы{favorites.length ? ` · ${favorites.length}` : ""}
                 </button>
@@ -897,9 +946,12 @@ export default function App() {
                       <div>
                         <small>
                           {readableDate(attempt.date)} ·{" "}
-                          {difficultyLabels[attempt.difficulty] ?? attempt.difficulty} ·{" "}
-                          {attempt.mode === "ai" ? "ИИ" : "Автономно"}
-                          {attempt.outcome ? ` · ${outcomeLabels[attempt.outcome]}` : ""}
+                          {difficultyLabels[attempt.difficulty] ??
+                            attempt.difficulty}{" "}
+                          · {attempt.mode === "ai" ? "ИИ" : "Автономно"}
+                          {attempt.outcome
+                            ? ` · ${outcomeLabels[attempt.outcome]}`
+                            : ""}
                         </small>
                         <h3>{attempt.scenario.title}</h3>
                         <p>
@@ -919,7 +971,14 @@ export default function App() {
                         </button>
                         <button
                           className="button secondary"
-                          onClick={() => start(attempt.scenario.custom ? attempt.scenario : (findScenario(attempt.scenario.id) ?? attempt.scenario))}
+                          onClick={() =>
+                            start(
+                              attempt.scenario.custom
+                                ? attempt.scenario
+                                : (findScenario(attempt.scenario.id) ??
+                                    attempt.scenario),
+                            )
+                          }
                         >
                           Повторить
                         </button>
@@ -1028,7 +1087,7 @@ export default function App() {
               prefs={prefs}
               update={update}
               onClear={clear}
-              onRecordings={()=>navigate('recordings')}
+              onRecordings={() => navigate("recordings")}
               notify={notify}
             />
           )}
@@ -1039,17 +1098,17 @@ export default function App() {
         {(["home", "catalog", "modes", "history", "progress"] as Page[])
           .map((pid) => navigation.find((item) => item.id === pid)!)
           .map(({ id, label, icon: Icon }) => (
-          <button
-            key={id}
-            aria-label={label}
-            aria-current={page === id ? "page" : undefined}
-            className={page === id ? "active" : ""}
-            onClick={() => navigate(id)}
-          >
-            <Icon size={21} />
-            <span>{id === "builder" ? "Фразы" : label}</span>
-          </button>
-        ))}
+            <button
+              key={id}
+              aria-label={label}
+              aria-current={page === id ? "page" : undefined}
+              className={page === id ? "active" : ""}
+              onClick={() => navigate(id)}
+            >
+              <Icon size={21} />
+              <span>{id === "builder" ? "Фразы" : label}</span>
+            </button>
+          ))}
       </nav>
       {toast && (
         <div className="toast" role="status">

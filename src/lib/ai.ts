@@ -1,6 +1,7 @@
 import type { AIRequest, AIResult, ModelInfo } from "../../shared/types";
 import { createGateway } from "../../shared/gateway";
 import { isAndroid, native } from "./native";
+import { nativeFetch } from "./native-fetch";
 // Secrets live in this module's memory, never in persistent browser storage.
 let personalKey = "";
 let accessToken = "";
@@ -25,20 +26,7 @@ export const secrets = {
   },
 };
 const nativeGateway = createGateway({
-  fetcher: async (url, options) => {
-    const path = new URL(String(url)).pathname.replace("/api/v1", "");
-    const result = await native.request({
-      path,
-      ...(options?.body ? { body: String(options.body) } : {}),
-    });
-    return new Response(result.body, {
-      status: result.status,
-      headers: {
-        "content-type": "application/json",
-        ...(result.retryAfter ? { "retry-after": result.retryAfter } : {}),
-      },
-    });
-  },
+  fetcher: nativeFetch(native),
 });
 async function request<T>(
   path: string,
@@ -57,7 +45,10 @@ async function request<T>(
         ...(accessToken ? { "X-App-Token": accessToken } : {}),
       },
       ...(body ? { body: JSON.stringify(body) } : {}),
-      signal: signal ?? AbortSignal.timeout(100000),
+      signal: AbortSignal.any([
+        AbortSignal.timeout(100000),
+        ...(signal ? [signal] : []),
+      ]),
       cache: "no-store",
     });
   } catch (error) {
@@ -107,6 +98,7 @@ export const ai = {
       body,
       "native-keystore",
       "openai/gpt-6.1-sol",
+      signal,
     );
   },
 };

@@ -18,21 +18,68 @@ import {
   Zap,
 } from "lucide-react";
 import { levelOf, personaIds } from "../../shared/types";
-import type { Branch, Choice, Difficulty, Message, PersonaId, Scenario, SimState } from "../../shared/types";
-import { allowTwist, applyDelta, initialState, maxTurnsFor, personaById, personas } from "../../shared/simulation";
+import type {
+  Branch,
+  Choice,
+  Difficulty,
+  Message,
+  PersonaId,
+  Scenario,
+  SimState,
+} from "../../shared/types";
+import {
+  allowTwist,
+  applyDelta,
+  initialState,
+  personaById,
+  personas,
+} from "../../shared/simulation";
 import { skillHints, skillLabels } from "../../shared/graph";
-import type { CoachOutput, DialogueOutput, EvaluateOutput, SuggestOutput } from "../../shared/ai-schemas";
+import type {
+  CoachOutput,
+  DialogueOutput,
+  EvaluateOutput,
+  SuggestOutput,
+} from "../../shared/ai-schemas";
 import { analyze, analyzeConversation } from "../domain/analysis";
 import { startState, step } from "../domain/engine";
 import type { EngineState } from "../domain/engine";
-import { branchLabels, difficultyHints, difficultyLabels } from "../domain/labels";
-import { doctorMemo, financePlan, negotiationPlan, questionAsked } from "../domain/modes";
+import { branchLabels, difficultyLabels } from "../domain/labels";
+import {
+  adaptiveDifficulty,
+  modeFromDifficulty,
+  trainingModes,
+  trainingProfiles,
+} from "../../shared/difficulty-controller";
+import type { TrainingMode } from "../../shared/difficulty-controller";
+import { characterFor } from "../../shared/character-engine";
+import {
+  doctorMemo,
+  financePlan,
+  negotiationPlan,
+  questionAsked,
+} from "../domain/modes";
 import type { BossSetup, DoctorSetup, FinanceSetup } from "../domain/modes";
 import { ai } from "../lib/ai";
 import type { Preferences } from "../lib/preferences";
-import { recognizeOnce, speak, speechSupport, stopRecognition, stopSpeaking } from "../lib/speech";
+import {
+  recognizeOnce,
+  speak,
+  speechSupport,
+  stopRecognition,
+  stopSpeaking,
+} from "../lib/speech";
 import type { SpeechSupport } from "../lib/speech";
 import { storage } from "../lib/storage";
+import {
+  conversationWindow,
+  normalizeMemory,
+  restoreMemory,
+} from "../../shared/conversation-memory";
+import {
+  conversationSafety,
+  sensitiveContext,
+} from "../../shared/conversation-safety";
 import type { Attempt, Branch as Timeline } from "../lib/storage";
 import { AudioPanel } from "./AudioPanel";
 import {
@@ -43,29 +90,11 @@ import {
   ReportView,
   SafetyNotice,
   StatePanel,
-  needsSafety,
 } from "./RehearsalParts";
 
 export { difficultyLabels };
-/** До 10 последних реплик и 8 000 символов уходят в облако; более ранний контекст — через память. */
-export function cloudHistory(messages: Message[], question?: string) {
-  const values = [
-    ...messages.map(({ role, content }) => ({
-      role,
-      content: content.slice(0, 1800),
-    })),
-    ...(question ? [{ role: "user" as const, content: question }] : []),
-  ];
-  let size = 0;
-  return values
-    .slice(-10)
-    .reverse()
-    .filter((m) => {
-      size += m.content.length;
-      return size <= 8000;
-    })
-    .reverse();
-}
+/** Целые недавние сообщения и первая позиция пользователя, не более 14 сообщений / 14 000 символов. */
+export const cloudHistory = conversationWindow;
 export interface DoctorExtras {
   doctor?: DoctorSetup;
   boss?: BossSetup;
@@ -100,21 +129,39 @@ export function Rehearsal({
   onSaved: () => void;
 }) {
   const [id] = useState(() => crypto.randomUUID());
+  const [trainingMode, setTrainingMode] = useState<TrainingMode>(
+    initialAttempt?.trainingMode ??
+      (initialDifficulty
+        ? modeFromDifficulty(initialDifficulty)
+        : prefs.trainingMode),
+  );
+  const profile = trainingProfiles[trainingMode];
   const [difficulty, setDifficulty] = useState<Difficulty>(
-    initialAttempt?.difficulty ?? initialDifficulty ?? prefs.difficulty,
+    initialAttempt?.difficulty ?? initialDifficulty ?? profile.difficulty,
   );
   const [persona, setPersona] = useState<PersonaId | undefined>(
     (initialAttempt?.persona as PersonaId | undefined) ?? scenario.persona,
   );
   const [branch, setBranch] = useState<Branch>(initialBranch);
-  const [mode, setMode] = useState<"offline" | "ai">(initialAttempt?.mode ?? initialMode);
-  const [hints, setHints] = useState(prefs.hints);
-  const [twists, setTwists] = useState(prefs.twists);
+  const [mode, setMode] = useState<"offline" | "ai">(
+    initialAttempt?.mode ?? initialMode,
+  );
+  const [hints, setHints] = useState(
+    trainingMode === "tutorial" ? true : profile.hints && prefs.hints,
+  );
+  const [twists, setTwists] = useState(profile.twists && prefs.twists);
   const [breathe, setBreathe] = useState(prefs.pauseBeforeReply);
   const [pauseLeft, setPauseLeft] = useState(0);
   const opening = (sim: SimState): Message[] =>
     isV2(scenario)
-      ? [{ role: "assistant", content: scenario.nodes[scenario.start].text, nodeId: scenario.start, state: sim }]
+      ? [
+          {
+            role: "assistant",
+            content: scenario.nodes[scenario.start].text,
+            nodeId: scenario.start,
+            state: sim,
+          },
+        ]
       : [];
   const [engine, setEngine] = useState<EngineState>(() =>
     rebuildEngine(scenario, resume ?? [], { difficulty, persona }),
@@ -129,34 +176,95 @@ export function Rehearsal({
   const [consent, setConsent] = useState(false);
   const [coachConsent, setCoachConsent] = useState(false);
   const [coach, setCoach] = useState<CoachOutput | string | null>(null);
-  const [suggestions, setSuggestions] = useState<SuggestOutput["options"] | null>(null);
+  const [suggestions, setSuggestions] = useState<
+    SuggestOutput["options"] | null
+  >(null);
   const [suggestConsent, setSuggestConsent] = useState(false);
   const [evaluation, setEvaluation] = useState<EvaluateOutput | null>(null);
   const [cost, setCost] = useState(initialAttempt?.cost ?? 0);
-  const [memory, setMemory] = useState<string[]>(initialAttempt?.memory ?? scenario.memory ?? []);
-  const [timelines, setTimelines] = useState<Timeline[]>(initialAttempt?.branches ?? []);
-  const [twistCount, setTwistCount] = useState(0);
+  const [memory, setMemory] = useState<string[]>(
+    () =>
+      initialAttempt?.memory ??
+      restoreMemory(resume ?? [], scenario.memory).facts,
+  );
+  const [rememberScenario, setRememberScenario] = useState(false);
+  const [timelines, setTimelines] = useState<Timeline[]>(
+    initialAttempt?.branches ?? [],
+  );
+  const [twistCount, setTwistCount] = useState(
+    () => restoreMemory(resume ?? [], scenario.memory).twistCount,
+  );
   const [aiEnded, setAiEnded] = useState(false);
   const [safety, setSafety] = useState(false);
+  const [sensitiveSaveConsent, setSensitiveSaveConsent] = useState(false);
   const [checked, setChecked] = useState<Record<string, boolean>>({});
-  const [support, setSupport] = useState<SpeechSupport>({ tts: false, recognition: false });
+  const [support, setSupport] = useState<SpeechSupport>({
+    tts: false,
+    recognition: false,
+  });
   const [listening, setListening] = useState(false);
-  const [saveStatus, setSaveStatus] = useState(initialAttempt ? "Результат из истории" : "");
+  const [saveStatus, setSaveStatus] = useState(
+    initialAttempt ? "Результат из истории" : "",
+  );
   const started = useRef(Date.now());
   const bottom = useRef<HTMLDivElement>(null);
   const mounted = useRef(true);
+  const activeConversation = useRef(!initialAttempt);
+  const voiceEpoch = useRef(0);
   const request = useRef<AbortController | null>(null);
   const node = scenario.nodes[engine.nodeId] ?? scenario.nodes[scenario.start];
   const userTurns = messages.filter((m) => m.role === "user").length;
   const begun = userTurns > 0;
+  const currentTurnRef = useRef(userTurns);
+  currentTurnRef.current = userTurns;
   const medical = scenario.safety === "medical";
+  const sensitive = sensitiveContext({
+    ...scenario,
+    context: `${scenario.context} ${messages.map((message) => message.content).join(" ")} ${timelines
+      .flatMap((branch) => branch.messages)
+      .map((message) => message.content)
+      .join(" ")} ${memory.join(" ")} ${text}`,
+  });
   const questions = extras.doctor?.questions ?? [];
+  useEffect(() => {
+    if (
+      !prefs.scenarioMemoryEnabled ||
+      prefs.privateMode ||
+      initialAttempt ||
+      resume
+    )
+      return;
+    void storage
+      .scenarioMemory(scenario.id)
+      .then((saved) => {
+        if (saved && mounted.current && currentTurnRef.current === 0) {
+          const facts = normalizeMemory([
+            ...(scenario.memory ?? []),
+            ...saved.facts,
+          ]);
+          setMemory(facts);
+          setMessages((previous) =>
+            previous.map((message, index) =>
+              index === 0
+                ? { ...message, memorySnapshot: { facts, twistCount: 0 } }
+                : message,
+            ),
+          );
+        }
+      })
+      .catch(() =>
+        notify(
+          "Сохранённая память недоступна; новая репетиция продолжится без неё.",
+        ),
+      );
+  }, []);
 
   useEffect(() => {
     mounted.current = true;
     void speechSupport().then((s) => mounted.current && setSupport(s));
     return () => {
       mounted.current = false;
+      voiceEpoch.current++;
       request.current?.abort();
       void stopSpeaking();
       void stopRecognition();
@@ -164,10 +272,12 @@ export function Rehearsal({
   }, []);
   useEffect(() => {
     bottom.current?.scrollIntoView({
-      behavior: window.matchMedia("(prefers-reduced-motion: reduce)").matches ? "instant" : "smooth",
+      behavior: window.matchMedia("(prefers-reduced-motion: reduce)").matches
+        ? "instant"
+        : "smooth",
       block: "nearest",
     });
-  }, [messages, busy]);
+  }, [messages.length, busy]);
   // Смена уровня или характера до первой реплики пересчитывает исходное состояние.
   useEffect(() => {
     if (begun || initialAttempt || resume) return;
@@ -177,13 +287,15 @@ export function Rehearsal({
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [difficulty, persona]);
 
-  const currentState = [...messages].reverse().find((m) => m.state)?.state ?? engine.sim;
+  const currentState =
+    [...messages].reverse().find((m) => m.state)?.state ?? engine.sim;
   // Состояние ДО последней реплики пользователя: у реплики пользователя и ответа
   // собеседника одно и то же состояние, поэтому сравнивать соседние сообщения нельзя.
   const previousState = useMemo(() => {
     const lastUser = messages.map((m) => m.role).lastIndexOf("user");
     if (lastUser < 0) return undefined;
-    return [...messages.slice(0, lastUser)].reverse().find((m) => m.state)?.state;
+    return [...messages.slice(0, lastUser)].reverse().find((m) => m.state)
+      ?.state;
   }, [messages]);
   const lastOutcome = (list: Message[]) => {
     const last = [...list].reverse().find((m) => m.role === "assistant");
@@ -196,16 +308,30 @@ export function Rehearsal({
   // отправило бы ответ относительно устаревшей истории.
   const [heardToSend, setHeardToSend] = useState<string | null>(null);
   const listeningRef = useRef(false);
-  async function voiceReply(content: string, endOfTalk: boolean, force = false) {
+  async function voiceReply(
+    content: string,
+    endOfTalk: boolean,
+    force = false,
+  ) {
     if ((!prefs.voiceReplies && !force) || !support.tts) return;
+    const epoch = voiceEpoch.current;
     try {
       await speak(content, prefs.speechRate);
     } catch {
       return;
     }
-    if (!endOfTalk && (prefs.handsFree || force) && support.recognition && mounted.current) void listen();
+    if (
+      !endOfTalk &&
+      (prefs.handsFree || force) &&
+      support.recognition &&
+      mounted.current && epoch === voiceEpoch.current &&
+      activeConversation.current
+    )
+      void listen();
   }
   async function listen() {
+    if (!activeConversation.current) return;
+    const epoch = voiceEpoch.current;
     if (listeningRef.current) {
       await stopRecognition();
       return;
@@ -215,11 +341,12 @@ export function Rehearsal({
     setListening(true);
     try {
       const heard = (await recognizeOnce()).trim();
-      if (!mounted.current || !heard) return;
+      if (!mounted.current || !activeConversation.current || epoch !== voiceEpoch.current || !heard) return;
       if (prefs.autoSend) setHeardToSend(heard);
       else setText((t) => (t ? `${t} ${heard}` : heard));
     } catch (err) {
-      if (mounted.current) setError(err instanceof Error ? err.message : "Речь не распознана.");
+      if (mounted.current)
+        setError(err instanceof Error ? err.message : "Речь не распознана.");
     } finally {
       listeningRef.current = false;
       if (mounted.current) setListening(false);
@@ -241,17 +368,31 @@ export function Rehearsal({
 
   /* ---------------- сохранение ---------------- */
   function memoText(list: Message[]) {
-    if (extras.doctor) return doctorMemo(extras.doctor, list, scenario, checked);
+    if (extras.doctor)
+      return doctorMemo(extras.doctor, list, scenario, checked);
     if (extras.boss) return negotiationPlan(extras.boss, list, scenario);
     if (extras.finance) return financePlan(extras.finance, list, scenario);
     return undefined;
   }
   async function finish(nextMessages = messages) {
+    voiceEpoch.current++;
+    activeConversation.current = false;
     setFinished(true);
     setError("");
     void stopSpeaking();
+    void stopRecognition();
     if (prefs.privateMode) {
       setSaveStatus("Приватный режим: текст не сохранён.");
+      return;
+    }
+    const sensitiveAttempt = sensitiveContext({
+      ...scenario,
+      context: `${scenario.context} ${nextMessages.map(message => message.content).join(' ')} ${timelines.flatMap(branch => branch.messages).map(message => message.content).join(' ')} ${memory.join(' ')} ${text}`,
+    });
+    if (sensitiveAttempt && !sensitiveSaveConsent) {
+      setSaveStatus(
+        "Чувствительная история не сохранена: отдельное согласие не дано.",
+      );
       return;
     }
     const attempt: Attempt = {
@@ -259,6 +400,7 @@ export function Rehearsal({
       scenario,
       messages: nextMessages,
       difficulty,
+      trainingMode,
       mode,
       date: new Date().toISOString(),
       seconds: Math.round((Date.now() - started.current) / 1000),
@@ -274,37 +416,83 @@ export function Rehearsal({
       setSaveStatus("Результат сохранён на устройстве.");
       onSaved();
     } catch {
-      setSaveStatus("Результат не сохранён: хранилище недоступно или заполнено.");
+      setSaveStatus(
+        "Результат не сохранён: хранилище недоступно или заполнено.",
+      );
+      return;
+    }
+    if (prefs.scenarioMemoryEnabled && rememberScenario) {
+      try {
+        await storage.saveScenarioMemory({
+          id: scenario.id,
+          title: scenario.title,
+          facts: memory,
+          date: new Date().toISOString(),
+          sensitive: sensitiveAttempt,
+        });
+      } catch {
+        notify(
+          "Попытка сохранена, но память для следующей тренировки сохранить не удалось.",
+        );
+      }
     }
   }
 
   /* ---------------- ход пользователя ---------------- */
   async function reply(value: string, choice?: Choice) {
     const trimmed = value.trim();
-    if (!trimmed || busy || finished || pauseLeft > 0) return;
+    if (!trimmed || busy || finished || aiEnded || pauseLeft > 0) return;
     setSuggestions(null);
-    if (needsSafety(trimmed)) setSafety(true);
+    const check = conversationSafety(trimmed);
+    if (check.pause) {
+      activeConversation.current = false;
+      voiceEpoch.current++;
+      setSafety(true);
+      setText(trimmed);
+      setError(check.message);
+      void stopSpeaking();
+      void stopRecognition();
+      return;
+    }
     setText("");
     setError("");
     if (mode === "offline") {
-      const result = step(scenario, engine, { text: trimmed, choice }, {
-        difficulty,
-        branch,
-        persona,
-        twists,
-      });
+      const result = step(
+        scenario,
+        engine,
+        { text: trimmed, choice },
+        {
+          difficulty,
+          branch,
+          persona,
+          twists: twists && profile.twists,
+          maxTurns: profile.maxTurns,
+        },
+      );
       const next: Message[] = [
         ...messages,
-        { role: "user", content: trimmed, nodeId: engine.nodeId, state: result.sim, skill: result.skill },
+        {
+          role: "user",
+          content: trimmed,
+          nodeId: engine.nodeId,
+          state: result.sim,
+          skill: result.skill,
+        },
         {
           role: "assistant",
           content: result.reply.text,
           nodeId: result.nodeId,
           state: result.sim,
-          ...(result.reply.kind === "twist" ? { twist: "Неожиданный поворот" } : {}),
+          ...(result.reply.kind === "twist"
+            ? { twist: "Неожиданный поворот" }
+            : {}),
         },
       ];
       setEngine(result);
+      if (trainingMode === "adaptive")
+        setDifficulty(
+          adaptiveDifficulty(result.sim, userTurns + 1, difficulty),
+        );
       setMessages(next);
       if (result.terminal) await finish(next);
       else {
@@ -318,7 +506,12 @@ export function Rehearsal({
       setError("Подтвердите передачу текста этой репетиции в облако.");
       return;
     }
-    const userMessage: Message = { role: "user", content: trimmed, nodeId: engine.nodeId, state: currentState };
+    const userMessage: Message = {
+      role: "user",
+      content: trimmed,
+      nodeId: engine.nodeId,
+      state: currentState,
+    };
     const next: Message[] = [...messages, userMessage];
     setMessages(next);
     setBusy(true);
@@ -327,6 +520,7 @@ export function Rehearsal({
     const turn = userTurns + 1;
     const twistAllowed =
       twists &&
+      profile.twists &&
       allowTwist({
         level,
         turn,
@@ -350,42 +544,68 @@ export function Rehearsal({
           context: {
             persona,
             role: scenario.role,
-            counterpartGoal: scenario.counterpartGoal,
+            counterpartGoal: characterFor(scenario, persona).currentGoal,
             hiddenInterests: scenario.hiddenInterests,
             memory: memory.slice(-12),
             state: currentState,
             twistAllowed,
             turn,
-            maxTurns: maxTurnsFor(difficulty),
+            maxTurns: profile.maxTurns,
             medical,
-            ...(scenario.setup ? { setup: Object.fromEntries(Object.entries(scenario.setup).slice(0, 14)) } : {}),
+            ...(scenario.setup
+              ? {
+                  setup: Object.fromEntries(
+                    Object.entries(scenario.setup).slice(0, 14),
+                  ),
+                }
+              : {}),
           },
         },
         request.current.signal,
       );
       if (!mounted.current) return;
       const data = result.data as DialogueOutput | undefined;
-      const sim = data?.stateDelta ? applyDelta(currentState, data.stateDelta) : currentState;
+      const sim = data?.stateDelta
+        ? applyDelta(currentState, data.stateDelta)
+        : currentState;
+      if (trainingMode === "adaptive")
+        setDifficulty(adaptiveDifficulty(sim, turn, difficulty));
       const twist = data?.twist ? `Поворот: ${data.twist.reason}` : undefined;
       if (twist) setTwistCount((n) => n + 1);
-      if (data?.newFacts?.length)
-        setMemory((m) => [...new Set([...m, ...data.newFacts])].slice(-12));
+      const nextMemory = normalizeMemory([
+        ...memory,
+        ...(data?.newFacts ?? []),
+      ]);
+      const nextTwistCount = twistCount + (twist ? 1 : 0);
+      setMemory(nextMemory);
       if (data?.safety) setSafety(true);
-      if (data?.end) setAiEnded(true);
+      if (data?.end || data?.safety) setAiEnded(true);
+      if (data?.end || data?.safety) activeConversation.current = false;
       setMessages([
         ...next.slice(0, -1),
         { ...userMessage, state: sim },
-        { role: "assistant", content: result.text, state: sim, ...(twist ? { twist } : {}) },
+        {
+          role: "assistant",
+          content: result.text,
+          state: sim,
+          memorySnapshot: { facts: nextMemory, twistCount: nextTwistCount },
+          ...(twist ? { twist } : {}),
+        },
       ]);
       setCost((n) => n + (result.chargedCost ?? result.estimatedCost ?? 0));
-      if (result.fallback) notify("Ответ модели не прошёл проверку структуры: показан текст без обновления модели собеседника.");
+      if (result.fallback)
+        notify(
+          "Ответ модели не прошёл проверку структуры: показан текст без обновления модели собеседника.",
+        );
       if (breathe && !data?.end) setPauseLeft(4);
-      void voiceReply(result.text, !!data?.end);
+      if (!data?.safety) void voiceReply(result.text, !!data?.end);
     } catch (err) {
       if (mounted.current) {
         setMessages(messages);
         setText(trimmed);
-        setError(err instanceof Error ? err.message : "Не удалось получить ответ.");
+        setError(
+          err instanceof Error ? err.message : "Не удалось получить ответ.",
+        );
       }
     } finally {
       if (mounted.current) setBusy(false);
@@ -393,6 +613,21 @@ export function Rehearsal({
   }
 
   /* ---------------- вернуться к моменту ---------------- */
+  function editMemory(values: string[]) {
+    // Редактирование относится к текущему моменту, а не к предшествующим веткам.
+    setMemory(values);
+    setMessages((previous) => {
+      const index = previous
+        .map((message) => message.role)
+        .lastIndexOf("assistant");
+      return previous.map((message, i) =>
+        i === index
+          ? { ...message, memorySnapshot: { facts: values, twistCount } }
+          : message,
+      );
+    });
+  }
+
   function repeat(index: number) {
     const selected = messages[index];
     if (selected.role !== "user") return;
@@ -400,6 +635,9 @@ export function Rehearsal({
       notify("Для повтора из истории начните новую репетицию этого сценария.");
       return;
     }
+    voiceEpoch.current++;
+    void stopSpeaking();
+    void stopRecognition();
     const snapshot: Timeline = {
       id: crypto.randomUUID(),
       label: `Вариант ${timelines.length + 1}`,
@@ -411,15 +649,22 @@ export function Rehearsal({
     };
     setTimelines((t) => [...t, snapshot].slice(-5));
     const kept = messages.slice(0, index);
+    const restored = restoreMemory(kept, scenario.memory);
+    setMemory(restored.facts);
+    setTwistCount(restored.twistCount);
+    setSafety(false);
     setMessages(kept);
     setEngine(rebuildEngine(scenario, kept, { difficulty, persona }));
     setText(selected.content);
     setFinished(false);
+    activeConversation.current = true;
     setCoach(null);
     setEvaluation(null);
     setAiEnded(false);
     setError("");
-    notify("Эпизод открыт заново. Попробуйте другую формулировку — прошлый вариант сохранён для сравнения.");
+    notify(
+      "Эпизод открыт заново. Попробуйте другую формулировку — прошлый вариант сохранён для сравнения.",
+    );
   }
 
   /* ---------------- тренер и оценщик ---------------- */
@@ -428,7 +673,9 @@ export function Rehearsal({
   // на выбранную фразу движок сценария. Отдельное согласие на передачу текста.
   async function askSuggestions() {
     if (!(mode === "ai" ? consent : suggestConsent)) {
-      setError("Подтвердите передачу текста этой репетиции в облако для подсказок.");
+      setError(
+        "Подтвердите передачу текста этой репетиции в облако для подсказок.",
+      );
       return;
     }
     setBusy(true);
@@ -445,19 +692,29 @@ export function Rehearsal({
           style: prefs.coachStyle,
           situation: scenario.context,
           goal: scenario.goal,
-          messages: cloudHistory(messages, "Предложи варианты моей следующей реплики."),
+          messages: cloudHistory(
+            messages,
+            "Предложи варианты моей следующей реплики.",
+          ),
           sessionId: id,
-          context: { role: scenario.role, persona, counterpartGoal: scenario.counterpartGoal, medical },
+          context: {
+            role: scenario.role,
+            persona,
+            counterpartGoal: scenario.counterpartGoal,
+            medical,
+          },
         },
         request.current.signal,
       );
       if (!mounted.current) return;
       const data = result.data as SuggestOutput | undefined;
       if (data?.options?.length) setSuggestions(data.options);
-      else setError("ИИ не вернул варианты в нужном формате. Попробуйте ещё раз.");
+      else
+        setError("ИИ не вернул варианты в нужном формате. Попробуйте ещё раз.");
       setCost((n) => n + (result.chargedCost ?? result.estimatedCost ?? 0));
     } catch (err) {
-      if (mounted.current) setError(err instanceof Error ? err.message : "Подсказки недоступны.");
+      if (mounted.current)
+        setError(err instanceof Error ? err.message : "Подсказки недоступны.");
     } finally {
       if (mounted.current) setBusy(false);
     }
@@ -489,12 +746,17 @@ export function Rehearsal({
         request.current.signal,
       );
       if (!mounted.current) return;
-      if (kind === "coach") setCoach((result.data as CoachOutput | undefined) ?? result.text);
+      if (kind === "coach")
+        setCoach((result.data as CoachOutput | undefined) ?? result.text);
       else if (result.data) setEvaluation(result.data as EvaluateOutput);
-      else setError("Оценщик вернул ответ без нужной структуры. Попробуйте ещё раз.");
+      else
+        setError(
+          "Оценщик вернул ответ без нужной структуры. Попробуйте ещё раз.",
+        );
       setCost((n) => n + (result.chargedCost ?? result.estimatedCost ?? 0));
     } catch (err) {
-      if (mounted.current) setError(err instanceof Error ? err.message : "Тренер недоступен.");
+      if (mounted.current)
+        setError(err instanceof Error ? err.message : "Тренер недоступен.");
     } finally {
       if (mounted.current) setBusy(false);
     }
@@ -505,7 +767,9 @@ export function Rehearsal({
     [finished, messages, scenario],
   );
   const metrics = finished ? analyze(messages, scenario.goal) : [];
-  const memo = finished ? (memoText(messages) ?? initialAttempt?.memo) : undefined;
+  const memo = finished
+    ? (memoText(messages) ?? initialAttempt?.memo)
+    : undefined;
   const savePhrase = (value: string) =>
     void storage
       .saveFavorite(value)
@@ -519,12 +783,14 @@ export function Rehearsal({
       </button>
       <div className="page-heading">
         <div>
-          <span className="eyebrow">{finished ? "РАЗБОР ПОПЫТКИ" : "БЕЗОПАСНОЕ МЕСТО ДЛЯ ПРАКТИКИ"}</span>
+          <span className="eyebrow">
+            {finished ? "РАЗБОР ПОПЫТКИ" : "БЕЗОПАСНОЕ МЕСТО ДЛЯ ПРАКТИКИ"}
+          </span>
           <h1>{scenario.title}</h1>
         </div>
         <span className="pill">
           <span className={`difficulty-dot ${difficulty}`} />
-          {difficultyLabels[difficulty]}
+          {profile.label}
         </span>
       </div>
       {safety && (
@@ -533,7 +799,10 @@ export function Rehearsal({
             setSafety(false);
             void finish();
           }}
-          onClose={() => setSafety(false)}
+          onClose={() => {
+            setSafety(false);
+            activeConversation.current = !finished && !aiEnded;
+          }}
         />
       )}
       <div className="rehearsal-layout">
@@ -547,9 +816,38 @@ export function Rehearsal({
             </div>
             {medical && (
               <p className="medical-note">
-                Учебная симуляция общения с врачом, а не медицинская консультация. Не меняйте
-                лечение и дозировки без реального врача.
+                Учебная симуляция общения с врачом, а не медицинская
+                консультация. Не меняйте лечение и дозировки без реального
+                врача.
               </p>
+            )}
+            {prefs.scenarioMemoryEnabled &&
+              !prefs.privateMode &&
+              !finished &&
+              (!sensitive || sensitiveSaveConsent) && (
+                <label className="checkbox">
+                  <input
+                    type="checkbox"
+                    checked={rememberScenario}
+                    onChange={(event) =>
+                      setRememberScenario(event.target.checked)
+                    }
+                  />
+                  Сохранить память этого сценария для следующей тренировки
+                </label>
+              )}
+            {sensitive && !finished && !prefs.privateMode && (
+              <label className="checkbox">
+                <input
+                  type="checkbox"
+                  checked={sensitiveSaveConsent}
+                  onChange={(event) =>
+                    setSensitiveSaveConsent(event.target.checked)
+                  }
+                />
+                Разрешаю сохранять медицинские или интимные подробности этой
+                попытки и её аудио на устройстве
+              </label>
             )}
           </div>
           {!begun && !finished && !initialAttempt && (
@@ -572,25 +870,38 @@ export function Rehearsal({
                 Сложность
                 <select
                   aria-label="Сложность"
-                  value={difficulty}
-                  onChange={(e) => setDifficulty(e.target.value as Difficulty)}
+                  value={trainingMode}
+                  onChange={(e) => {
+                    const value = e.target.value as TrainingMode;
+                    const selected = trainingProfiles[value];
+                    setTrainingMode(value);
+                    setDifficulty(selected.difficulty);
+                    setHints(selected.hints);
+                    setTwists(selected.twists && prefs.twists);
+                  }}
                 >
-                  {Object.entries(difficultyLabels).map(([value, label]) => (
+                  {trainingModes.map((value) => (
                     <option key={value} value={value}>
-                      {label}
+                      {trainingProfiles[value].label}
                     </option>
                   ))}
                 </select>
-                <small>{difficultyHints[difficulty]}</small>
+                <small>{profile.description}</small>
               </label>
               <label>
                 Характер собеседника
                 <select
                   aria-label="Характер собеседника"
                   value={persona ?? ""}
-                  onChange={(e) => setPersona((e.target.value || undefined) as PersonaId | undefined)}
+                  onChange={(e) =>
+                    setPersona(
+                      (e.target.value || undefined) as PersonaId | undefined,
+                    )
+                  }
                 >
-                  {!scenario.persona && <option value="">Без заданного характера</option>}
+                  {!scenario.persona && (
+                    <option value="">Без заданного характера</option>
+                  )}
                   {personaIds.map((pid) => (
                     <option key={pid} value={pid}>
                       {personaById(pid).label}
@@ -598,7 +909,9 @@ export function Rehearsal({
                     </option>
                   ))}
                 </select>
-                <small>{personas.find((p) => p.id === persona)?.behavior}</small>
+                <small>
+                  {personas.find((p) => p.id === persona)?.behavior}
+                </small>
               </label>
               {mode === "offline" && (
                 <label>
@@ -620,15 +933,29 @@ export function Rehearsal({
                 </label>
               )}
               <label className="checkbox">
-                <input type="checkbox" checked={hints} onChange={(e) => setHints(e.target.checked)} />
+                <input
+                  type="checkbox"
+                  checked={hints}
+                  disabled={!profile.hints}
+                  onChange={(e) => setHints(e.target.checked)}
+                />
                 Готовые фразы-подсказки
               </label>
               <label className="checkbox">
-                <input type="checkbox" checked={twists} onChange={(e) => setTwists(e.target.checked)} />
-                Неожиданные повороты (уровни 3–5)
+                <input
+                  type="checkbox"
+                  checked={twists}
+                  disabled={!profile.twists}
+                  onChange={(e) => setTwists(e.target.checked)}
+                />
+                Неожиданные повороты (если разрешены режимом)
               </label>
               <label className="checkbox">
-                <input type="checkbox" checked={breathe} onChange={(e) => setBreathe(e.target.checked)} />
+                <input
+                  type="checkbox"
+                  checked={breathe}
+                  onChange={(e) => setBreathe(e.target.checked)}
+                />
                 Пауза 4 секунды перед каждым ответом
               </label>
             </div>
@@ -639,15 +966,24 @@ export function Rehearsal({
               <div>
                 <strong>Облачная обработка текста</strong>
                 <p>
-                  До 10 последних реплик этой попытки, описание ситуации, цель, характер собеседника,
-                  его условное состояние и память сценария будут переданы OpenRouter и провайдеру
-                  модели. Аудио и голосовые записи остаются на устройстве.
-                  {medical || /интим|близост|секс|psych|психиатр|веществ/i.test(scenario.title + scenario.context)
+                  Последние реплики и начальная позиция этой попытки (до 14
+                  сообщений), описание ситуации, цель, характер собеседника, его
+                  условное состояние и память сценария будут переданы OpenRouter
+                  и провайдеру модели. Аудио и голосовые записи остаются на
+                  устройстве.
+                  {medical ||
+                  /интим|близост|секс|psych|психиатр|веществ/i.test(
+                    scenario.title + scenario.context,
+                  )
                     ? " Этот сценарий может содержать медицинские или интимные подробности — отправляйте только то, чем готовы поделиться."
                     : ""}
                 </p>
                 <label className="checkbox">
-                  <input type="checkbox" checked={consent} onChange={(e) => setConsent(e.target.checked)} />
+                  <input
+                    type="checkbox"
+                    checked={consent}
+                    onChange={(e) => setConsent(e.target.checked)}
+                  />
                   Согласен отправлять текст этой репетиции
                 </label>
                 <button
@@ -673,14 +1009,20 @@ export function Rehearsal({
               <div>
                 <strong>{scenario.role}</strong>
                 <small>
-                  {mode === "offline" ? "Встроенный сценарий · без сети" : "ИИ-собеседник · OpenRouter"}
-                  {persona ? ` · ${personaById(persona).label.toLowerCase()}` : ""}
+                  {mode === "offline"
+                    ? "Встроенный сценарий · без сети"
+                    : "ИИ-собеседник · OpenRouter"}
+                  {persona
+                    ? ` · ${personaById(persona).label.toLowerCase()}`
+                    : ""}
                 </small>
               </div>
               <span className="status-dot" />
             </div>
             <div className="chat-body">
-              <div className="chat-date">{finished ? "ЗАВЕРШЁННАЯ ПОПЫТКА" : "ВАША РЕПЕТИЦИЯ"}</div>
+              <div className="chat-date">
+                {finished ? "ЗАВЕРШЁННАЯ ПОПЫТКА" : "ВАША РЕПЕТИЦИЯ"}
+              </div>
               {!begun && (
                 <div className="opening-note">
                   {isV2(scenario)
@@ -689,7 +1031,10 @@ export function Rehearsal({
                 </div>
               )}
               {messages.map((message, index) => (
-                <div key={`${index}-${message.content.slice(0, 12)}`} className={`message ${message.role}`}>
+                <div
+                  key={`${index}-${message.content.slice(0, 12)}`}
+                  className={`message ${message.role}`}
+                >
                   {message.twist && (
                     <span className="twist-badge">
                       <Zap size={12} /> {message.twist}
@@ -697,13 +1042,19 @@ export function Rehearsal({
                   )}
                   <span>{message.content}</span>
                   {message.role === "user" && message.skill && hints && (
-                    <small className="skill-tag" title={skillHints[message.skill]}>
+                    <small
+                      className="skill-tag"
+                      title={skillHints[message.skill]}
+                    >
                       {skillLabels[message.skill]}
                     </small>
                   )}
                   {message.role === "user" && (
                     <div className="message-actions">
-                      <button aria-label={`Сохранить фразу ${index + 1}`} onClick={() => savePhrase(message.content)}>
+                      <button
+                        aria-label={`Сохранить фразу ${index + 1}`}
+                        onClick={() => savePhrase(message.content)}
+                      >
                         <Star size={13} />
                       </button>
                       {!initialAttempt && (
@@ -720,7 +1071,14 @@ export function Rehearsal({
                   )}
                   {message.role === "assistant" && support.tts && (
                     <div className="message-actions">
-                      <button aria-label={`Озвучить реплику ${index + 1}`} onClick={() => void speak(message.content, prefs.speechRate).catch(() => undefined)}>
+                      <button
+                        aria-label={`Озвучить реплику ${index + 1}`}
+                        onClick={() =>
+                          void speak(message.content, prefs.speechRate).catch(
+                            () => undefined,
+                          )
+                        }
+                      >
                         <Volume2 size={13} />
                       </button>
                     </div>
@@ -733,7 +1091,10 @@ export function Rehearsal({
                 </div>
               )}
               {aiEnded && !finished && (
-                <div className="opening-note">Собеседник завершил разговор. Можно подвести итог или продолжить.</div>
+                <div className="opening-note">
+                  Собеседник завершил разговор. Можно подвести итог или
+                  продолжить.
+                </div>
               )}
               <div ref={bottom} />
             </div>
@@ -743,23 +1104,36 @@ export function Rehearsal({
                   <div className="breathe" role="status" aria-live="polite">
                     <span className="breathe-ring" aria-hidden="true" />
                     <div>
-                      <strong>{pauseLeft % 2 === 0 ? "Вдох…" : "Выдох…"}</strong>
-                      <small>Пауза перед ответом: {pauseLeft} с. Не обязательно отвечать сразу.</small>
+                      <strong>
+                        {pauseLeft % 2 === 0 ? "Вдох…" : "Выдох…"}
+                      </strong>
+                      <small>
+                        Пауза перед ответом: {pauseLeft} с. Не обязательно
+                        отвечать сразу.
+                      </small>
                     </div>
-                    <button className="text-button" onClick={() => setPauseLeft(0)}>
+                    <button
+                      className="text-button"
+                      onClick={() => setPauseLeft(0)}
+                    >
                       Пропустить
                     </button>
                   </div>
                 )}
-                {support.tts && support.recognition && !listening && messages.at(-1)?.role === "assistant" && (
-                  <button
-                    className="button subtle voice-start"
-                    disabled={busy || pauseLeft > 0}
-                    onClick={() => void voiceReply(messages.at(-1)!.content, false, true)}
-                  >
-                    <Volume2 size={16} /> Озвучить реплику и ответить голосом
-                  </button>
-                )}
+                {support.tts &&
+                  support.recognition &&
+                  !listening &&
+                  messages.at(-1)?.role === "assistant" && (
+                    <button
+                      className="button subtle voice-start"
+                      disabled={busy || pauseLeft > 0}
+                      onClick={() =>
+                        void voiceReply(messages.at(-1)!.content, false, true)
+                      }
+                    >
+                      <Volume2 size={16} /> Озвучить реплику и ответить голосом
+                    </button>
+                  )}
                 {mode === "offline" && hints && (
                   <div className="reply-choices" aria-label="Варианты ответа">
                     {node.choices.map((choice) => (
@@ -784,15 +1158,24 @@ export function Rehearsal({
                   </div>
                 )}
                 {suggestions && (
-                  <div className="reply-choices ai-suggestions" aria-label="Варианты от ИИ">
+                  <div
+                    className="reply-choices ai-suggestions"
+                    aria-label="Варианты от ИИ"
+                  >
                     <small className="section-label">
-                      <Sparkles size={13} /> Варианты от ИИ — выберите или измените
+                      <Sparkles size={13} /> Варианты от ИИ — выберите или
+                      измените
                     </small>
                     {suggestions.map((option) => (
                       <div className="choice-row" key={option.text}>
-                        <button onClick={() => void reply(option.text)} disabled={busy || pauseLeft > 0} title={option.why}>
+                        <button
+                          onClick={() => void reply(option.text)}
+                          disabled={busy || pauseLeft > 0}
+                          title={option.why}
+                        >
                           <span>
-                            <b className="style-tag">{option.style}</b> {option.text}
+                            <b className="style-tag">{option.style}</b>{" "}
+                            {option.text}
                           </span>
                           <ArrowRight size={16} />
                         </button>
@@ -810,20 +1193,31 @@ export function Rehearsal({
                 <div className="suggest-row">
                   {mode === "offline" && (
                     <label className="checkbox">
-                      <input type="checkbox" checked={suggestConsent} onChange={(e) => setSuggestConsent(e.target.checked)} />
-                      Разрешаю отправлять текст этой репетиции в OpenRouter для подсказок
+                      <input
+                        type="checkbox"
+                        checked={suggestConsent}
+                        onChange={(e) => setSuggestConsent(e.target.checked)}
+                      />
+                      Разрешаю отправлять текст этой репетиции в OpenRouter для
+                      подсказок
                     </label>
                   )}
                   <button
                     className="button subtle"
-                    disabled={busy || !begun && !messages.length || (mode === "ai" ? !consent : !suggestConsent)}
+                    disabled={
+                      busy ||
+                      (!begun && !messages.length) ||
+                      (mode === "ai" ? !consent : !suggestConsent)
+                    }
                     onClick={() => void askSuggestions()}
                   >
                     <Sparkles size={15} /> Варианты ответа от ИИ
                   </button>
                 </div>
                 {mode === "offline" && !hints && (
-                  <p className="micro-copy">Режим без подсказок: ответьте полностью своими словами.</p>
+                  <p className="micro-copy">
+                    Режим без подсказок: ответьте полностью своими словами.
+                  </p>
                 )}
                 <form
                   className="message-form"
@@ -837,10 +1231,16 @@ export function Rehearsal({
                     value={text}
                     maxLength={1800}
                     rows={2}
-                    placeholder={listening ? "Слушаю…" : "Или скажите по-своему…"}
+                    placeholder={
+                      listening ? "Слушаю…" : "Или скажите по-своему…"
+                    }
                     onChange={(e) => setText(e.target.value)}
                     onKeyDown={(e) => {
-                      if (e.key === "Enter" && !e.shiftKey && !e.nativeEvent.isComposing) {
+                      if (
+                        e.key === "Enter" &&
+                        !e.shiftKey &&
+                        !e.nativeEvent.isComposing
+                      ) {
                         e.preventDefault();
                         void reply(text);
                       }
@@ -850,7 +1250,11 @@ export function Rehearsal({
                     <button
                       type="button"
                       className={`icon-button ${listening ? "recording" : ""}`}
-                      aria-label={listening ? "Остановить распознавание" : "Ответить голосом"}
+                      aria-label={
+                        listening
+                          ? "Остановить распознавание"
+                          : "Ответить голосом"
+                      }
                       onClick={() => void listen()}
                       disabled={busy}
                     >
@@ -861,14 +1265,21 @@ export function Rehearsal({
                     className="icon-button send"
                     type="submit"
                     aria-label="Отправить реплику"
-                    disabled={!text.trim() || busy || pauseLeft > 0 || (mode === "ai" && !consent)}
+                    disabled={
+                      !text.trim() ||
+                      busy ||
+                      pauseLeft > 0 ||
+                      (mode === "ai" && !consent)
+                    }
                   >
                     <Send size={19} />
                   </button>
                 </form>
                 <small className="input-note">
                   Enter — отправить · Shift + Enter — новая строка
-                  {support.recognition ? " · голос распознаётся на устройстве" : ""}
+                  {support.recognition
+                    ? " · голос распознаётся на устройстве"
+                    : ""}
                 </small>
               </div>
             )}
@@ -893,7 +1304,11 @@ export function Rehearsal({
             </div>
           )}
           {!finished && begun && (
-            <button className="button subtle" disabled={busy} onClick={() => void finish()}>
+            <button
+              className="button subtle"
+              disabled={busy}
+              onClick={() => void finish()}
+            >
               <Check size={16} />
               Завершить и посмотреть разбор
             </button>
@@ -908,17 +1323,28 @@ export function Rehearsal({
                 </div>
               </div>
               <p className="muted">
-                Разбор опирается на текст и на реакции виртуального собеседника. Он не измеряет
-                вашу личность, интонацию или эмоции и не предсказывает поведение реального человека.
+                Разбор опирается на текст и на реакции виртуального собеседника.
+                Он не измеряет вашу личность, интонацию или эмоции и не
+                предсказывает поведение реального человека.
               </p>
               <ReportView report={report} onSavePhrase={savePhrase} />
               <OutcomesPanel
                 branches={timelines}
-                current={{ messages, outcome: lastOutcome(messages), state: currentState }}
+                current={{
+                  messages,
+                  outcome: lastOutcome(messages),
+                  state: currentState,
+                }}
               />
               {memo && (
                 <CopyBlock
-                  title={extras.doctor ? "Памятка на настоящий приём" : extras.finance ? "План финансового разговора" : "План реальных переговоров"}
+                  title={
+                    extras.doctor
+                      ? "Памятка на настоящий приём"
+                      : extras.finance
+                        ? "План финансового разговора"
+                        : "План реальных переговоров"
+                  }
                   text={memo}
                   onSave={() =>
                     void storage
@@ -959,12 +1385,16 @@ export function Rehearsal({
                 <Sparkles size={23} />
                 <h2>Посмотреть на разговор с тренером</h2>
                 <p>
-                  ИИ разберёт текст этой попытки: тренер даст короткие советы, оценщик — подробный
-                  разбор с фактами и интерпретациями. Облачная обработка, возможна оплата по
-                  тарифу модели.
+                  ИИ разберёт текст этой попытки: тренер даст короткие советы,
+                  оценщик — подробный разбор с фактами и интерпретациями.
+                  Облачная обработка, возможна оплата по тарифу модели.
                 </p>
                 <label className="checkbox">
-                  <input type="checkbox" checked={coachConsent} onChange={(e) => setCoachConsent(e.target.checked)} />
+                  <input
+                    type="checkbox"
+                    checked={coachConsent}
+                    onChange={(e) => setCoachConsent(e.target.checked)}
+                  />
                   Разрешаю передать текст этой попытки тренеру через OpenRouter
                 </label>
                 <div className="button-row">
@@ -984,14 +1414,17 @@ export function Rehearsal({
                     Подробный ИИ-разбор
                   </button>
                 </div>
-                {coach && typeof coach === "string" && <div className="ai-response">{coach}</div>}
+                {coach && typeof coach === "string" && (
+                  <div className="ai-response">{coach}</div>
+                )}
                 {coach && typeof coach !== "string" && (
                   <div className="ai-response">
                     <p>{coach.summary}</p>
                     <ul>
                       {coach.tips.map((t) => (
                         <li key={t.title}>
-                          <strong>{t.title}.</strong> {t.why} <em>«{t.example}»</em>
+                          <strong>{t.title}.</strong> {t.why}{" "}
+                          <em>«{t.example}»</em>
                         </li>
                       ))}
                     </ul>
@@ -1008,10 +1441,28 @@ export function Rehearsal({
           )}
         </div>
         <aside className="practice-aside">
-          {prefs.showState && (begun || finished) && <StatePanel state={currentState} previous={previousState} />}
+          {prefs.showState && (begun || finished) && (
+            <StatePanel
+              state={currentState}
+              previous={previousState}
+              turn={userTurns}
+            />
+          )}
           <MemoryPanel
             items={memory}
-            onRemove={mode === "ai" && !finished ? (i) => setMemory((m) => m.filter((_, j) => j !== i)) : undefined}
+            onRemove={
+              mode === "ai" && !finished
+                ? (i) => editMemory(memory.filter((_, j) => j !== i))
+                : undefined
+            }
+            onEdit={
+              mode === "ai" && !finished
+                ? (index, text) =>
+                    editMemory(
+                      memory.map((value, i) => (i === index ? text : value)),
+                    )
+                : undefined
+            }
           />
           {questions.length > 0 && (
             <div className="memory-panel">
@@ -1025,7 +1476,9 @@ export function Rehearsal({
                         <input
                           type="checkbox"
                           checked={done}
-                          onChange={(e) => setChecked((c) => ({ ...c, [q]: e.target.checked }))}
+                          onChange={(e) =>
+                            setChecked((c) => ({ ...c, [q]: e.target.checked }))
+                          }
                         />
                         {q}
                       </label>
@@ -1033,7 +1486,10 @@ export function Rehearsal({
                   );
                 })}
               </ul>
-              <small>Вопрос отмечается автоматически, если похожая формулировка прозвучала в вашей реплике.</small>
+              <small>
+                Вопрос отмечается автоматически, если похожая формулировка
+                прозвучала в вашей реплике.
+              </small>
             </div>
           )}
           {!begun && !finished && (
@@ -1047,9 +1503,9 @@ export function Rehearsal({
                 <em>По-своему.</em>
               </h2>
               <p>
-                Вам не нужно убеждать собеседника согласиться с вами. Достаточно понятно обозначить
-                свою позицию. Договорённость, пауза и спокойное завершение без согласия — все
-                допустимые исходы.
+                Вам не нужно убеждать собеседника согласиться с вами. Достаточно
+                понятно обозначить свою позицию. Договорённость, пауза и
+                спокойное завершение без согласия — все допустимые исходы.
               </p>
               <div className="tip-number">01 / Пауза — тоже ответ</div>
             </div>
@@ -1057,18 +1513,22 @@ export function Rehearsal({
           <AudioPanel
             sessionId={id}
             title={scenario.title}
-            privateMode={prefs.privateMode}
+            privateMode={
+              prefs.privateMode || (sensitive && !sensitiveSaveConsent)
+            }
             quality={prefs.quality}
             notify={notify}
           />
           <p className="privacy-note">
             <ShieldCheck size={15} />
-            {prefs.privateMode ? "Приватный режим включён" : "Данные хранятся на устройстве"}
+            {prefs.privateMode
+              ? "Приватный режим включён"
+              : "Данные хранятся на устройстве"}
           </p>
           {mode === "ai" && (
             <p className="micro-copy">
-              Учтённая стоимость: ≈ ${cost.toFixed(5)}. Если провайдер не вернул стоимость, сумма может
-              быть неполной.
+              Учтённая стоимость: ≈ ${cost.toFixed(5)}. Если провайдер не вернул
+              стоимость, сумма может быть неполной.
             </p>
           )}
         </aside>
@@ -1085,16 +1545,24 @@ function rebuildEngine(
 ): EngineState {
   const base = startState(scenario, options);
   if (!kept.length) return base;
-  const lastAssistant = [...kept].reverse().find((m) => m.role === "assistant" && m.nodeId);
+  const lastAssistant = [...kept]
+    .reverse()
+    .find((m) => m.role === "assistant" && m.nodeId);
   const visits: Record<string, number> = {};
-  for (const m of kept) if (m.role === "assistant" && m.nodeId) visits[m.nodeId] = (visits[m.nodeId] ?? 0) + 1;
+  for (const m of kept)
+    if (m.role === "assistant" && m.nodeId)
+      visits[m.nodeId] = (visits[m.nodeId] ?? 0) + 1;
   const nodeId =
-    lastAssistant?.nodeId && scenario.nodes[lastAssistant.nodeId] && !scenario.nodes[lastAssistant.nodeId].terminal
+    lastAssistant?.nodeId &&
+    scenario.nodes[lastAssistant.nodeId] &&
+    !scenario.nodes[lastAssistant.nodeId].terminal
       ? lastAssistant.nodeId
       : scenario.start;
   return {
     nodeId,
-    sim: [...kept].reverse().find((m) => m.state)?.state ?? initialState(options.persona, options.difficulty),
+    sim:
+      [...kept].reverse().find((m) => m.state)?.state ??
+      initialState(options.persona, options.difficulty),
     visits: Object.keys(visits).length ? visits : base.visits,
     turn: kept.filter((m) => m.role === "user").length,
   };

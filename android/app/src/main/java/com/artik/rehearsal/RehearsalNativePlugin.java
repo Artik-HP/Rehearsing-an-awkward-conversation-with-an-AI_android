@@ -56,6 +56,16 @@ import java.util.concurrent.ConcurrentHashMap;
 public class RehearsalNativePlugin extends Plugin {
     private static final String ALIAS = "rehearsal-openrouter-v1";
     private final ExecutorService network = Executors.newFixedThreadPool(2);
+    private static final class NetworkRequest {
+        volatile boolean cancelled;
+        volatile HttpURLConnection connection;
+        void cancel() {
+            cancelled = true;
+            HttpURLConnection current = connection;
+            if (current != null) current.disconnect();
+        }
+    }
+    private final Map<String, NetworkRequest> networkRequests = new ConcurrentHashMap<>();
     private MediaRecorder recorder;
     private File recordingFile;
     private long recordingStarted;
@@ -279,6 +289,8 @@ public class RehearsalNativePlugin extends Plugin {
     public void request(PluginCall call) {
         final String path = call.getString("path", "");
         final String body = call.getString("body");
+        final String requestId = call.getString("requestId", "");
+        if (!requestId.matches("[a-zA-Z0-9-]{1,80}")) { call.reject("Неверный идентификатор запроса."); return; }
         if (!(path.equals("/models") && body == null || path.equals("/chat/completions") && body != null)) {
             call.reject("Недопустимый маршрут API."); return;
         }
@@ -294,12 +306,17 @@ public class RehearsalNativePlugin extends Plugin {
                 }
             } catch (Exception ignored) { call.reject("Допускаются только ограниченные текстовые запросы. Аудио не передаётся."); return; }
         }
+        final NetworkRequest state = new NetworkRequest();
+        if (networkRequests.putIfAbsent(requestId, state) != null) { call.reject("Такой запрос уже выполняется."); return; }
         network.execute(() -> {
             HttpURLConnection connection = null;
             try {
+                if (state.cancelled) throw new java.io.InterruptedIOException();
                 String key = readKey();
                 if (key.isEmpty()) { call.reject("Добавьте ключ OpenRouter в настройках приложения."); return; }
                 connection = (HttpURLConnection) new URL("https://openrouter.ai/api/v1" + path).openConnection();
+                state.connection = connection;
+                if (state.cancelled) throw new java.io.InterruptedIOException();
                 connection.setInstanceFollowRedirects(false);
                 connection.setConnectTimeout(15000); connection.setReadTimeout(90000);
                 connection.setRequestMethod(body == null ? "GET" : "POST");
@@ -317,6 +334,7 @@ public class RehearsalNativePlugin extends Plugin {
                     try (InputStream stream = input) {
                         byte[] buffer = new byte[8192]; int count; long deadline = SystemClock.elapsedRealtime() + 100000;
                         while ((count = stream.read(buffer)) != -1) {
+                            if (state.cancelled) throw new java.io.InterruptedIOException();
                             if (output.size() + count > 8 * 1024 * 1024 || SystemClock.elapsedRealtime() > deadline) throw new Exception();
                             output.write(buffer, 0, count);
                         }
@@ -324,12 +342,20 @@ public class RehearsalNativePlugin extends Plugin {
                 }
                 JSObject result = new JSObject(); result.put("status", status); result.put("body", output.toString("UTF-8"));
                 String retry = connection.getHeaderField("Retry-After"); if (retry != null) result.put("retryAfter", retry);
-                call.resolve(result);
+                if (state.cancelled) call.reject("Запрос отменён.", "NETWORK_CANCELLED");
+                else call.resolve(result);
             } catch (java.net.SocketTimeoutException ignored) { call.reject("OpenRouter не ответил за 90 секунд. Можно повторить запрос вручную или продолжить автономно.", "NETWORK_TIMEOUT"); }
             catch (javax.net.ssl.SSLException ignored) { call.reject("Не удалось установить защищённое соединение с OpenRouter. Проверьте сеть и дату телефона.", "NETWORK_TLS"); }
             catch (Exception ignored) { call.reject("Не удалось связаться с OpenRouter. Проверьте интернет или продолжите автономно.", "NETWORK_UNAVAILABLE"); }
-            finally { if (connection != null) connection.disconnect(); }
+            finally { networkRequests.remove(requestId); if (connection != null) connection.disconnect(); }
         });
+    }
+
+    @PluginMethod
+    public void cancelRequest(PluginCall call) {
+        NetworkRequest state = networkRequests.get(call.getString("requestId", ""));
+        if (state != null) state.cancel();
+        call.resolve();
     }
 
     @PluginMethod
@@ -396,6 +422,20 @@ public class RehearsalNativePlugin extends Plugin {
         String mimeType = call.getString("mimeType", "application/octet-stream");
         String base64 = call.getString("base64", "");
         if (base64.length() > 12 * 1024 * 1024 || !filename.matches("[a-zA-Z0-9._-]{1,150}")) { call.reject("Файл слишком большой или имя недопустимо."); return; }
+        File prepared = null;
+        try {
+            prepared = File.createTempFile("rehearsal-export-", ".tmp", getContext().getCacheDir());
+            try (OutputStream output = new java.io.FileOutputStream(prepared)) {
+                output.write(Base64.decode(base64, Base64.NO_WRAP));
+            }
+            // Capacitor persists plugin options in Activity state. Large base64 was
+            // copied twice into Binder and caused TransactionTooLargeException.
+            call.getData().remove("base64");
+            call.getData().put("exportCacheFile", prepared.getName());
+        } catch (Exception ignored) {
+            if (prepared != null) prepared.delete();
+            call.reject("Не удалось подготовить файл для экспорта."); return;
+        }
         Intent intent = new Intent(Intent.ACTION_CREATE_DOCUMENT);
         intent.addCategory(Intent.CATEGORY_OPENABLE); intent.setType(mimeType); intent.putExtra(Intent.EXTRA_TITLE, filename);
         startActivityForResult(call, intent, "exportResult");
@@ -403,16 +443,29 @@ public class RehearsalNativePlugin extends Plugin {
     @ActivityCallback
     private void exportResult(PluginCall call, ActivityResult result) {
         if (call == null) return;
-        if (result.getResultCode() != Activity.RESULT_OK || result.getData() == null || result.getData().getData() == null) { call.reject("Сохранение отменено."); return; }
-        try (OutputStream output = getContext().getContentResolver().openOutputStream(result.getData().getData())) {
-            if (output == null) throw new Exception();
-            output.write(Base64.decode(call.getString("base64", ""), Base64.NO_WRAP)); call.resolve();
+        String cached = call.getString("exportCacheFile", "");
+        if (!cached.matches("rehearsal-export-[a-zA-Z0-9-]+\\.tmp")) { call.reject("Временный файл экспорта недоступен."); return; }
+        File prepared = new File(getContext().getCacheDir(), cached);
+        try {
+            if (result.getResultCode() != Activity.RESULT_OK || result.getData() == null || result.getData().getData() == null) { call.reject("Сохранение отменено."); return; }
+            try (InputStream input = new FileInputStream(prepared);
+                 OutputStream output = getContext().getContentResolver().openOutputStream(result.getData().getData())) {
+                if (output == null) throw new Exception();
+                byte[] buffer = new byte[8192]; int count;
+                while ((count = input.read(buffer)) != -1) output.write(buffer, 0, count);
+            }
+            call.resolve();
         } catch (Exception ignored) { call.reject("Не удалось сохранить файл."); }
+        finally { prepared.delete(); }
     }
     @Override protected void handleOnPause() {
         captureRecording();
         if (tts != null) tts.stop();
         getActivity().runOnUiThread(() -> releaseRecognizer("Распознавание остановлено: приложение ушло в фон."));
     }
-    @Override protected void handleOnDestroy() { discardRecording(); releaseSpeech(); network.shutdownNow(); }
+    @Override protected void handleOnDestroy() {
+        discardRecording(); releaseSpeech();
+        for (NetworkRequest request : networkRequests.values()) request.cancel();
+        network.shutdownNow();
+    }
 }

@@ -97,6 +97,8 @@ export function AudioPanel({
   const recorderRef = useRef<MediaRecorder | null>(null);
   const streamRef = useRef<MediaStream | null>(null);
   const mounted = useRef(true);
+  const privacy = useRef(privateMode);
+  privacy.current = privateMode;
   const started = useRef(0);
   const nativeActive = useRef(false);
   const stopping = useRef(false);
@@ -147,7 +149,7 @@ export function AudioPanel({
       date: new Date().toISOString(),
       quality: qualities[quality].label,
     };
-    if (!privateMode) {
+    if (!privacy.current) {
       try {
         await storage.saveRecording(item);
       } catch {

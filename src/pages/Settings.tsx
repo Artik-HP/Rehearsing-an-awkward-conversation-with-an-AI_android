@@ -8,8 +8,13 @@ import {
   Sun,
   Trash2,
 } from "lucide-react";
-import type { Difficulty, ModelInfo } from "../../shared/types";
-import { difficultyLabels } from "../domain/labels";
+import type { ModelInfo } from "../../shared/types";
+import {
+  trainingModes,
+  trainingProfiles,
+} from "../../shared/difficulty-controller";
+import type { TrainingMode } from "../../shared/difficulty-controller";
+import { MemorySettings } from "../components/MemorySettings";
 import { speechSupport } from "../lib/speech";
 import { ai, secrets } from "../lib/ai";
 import { isAndroid } from "../lib/native";
@@ -19,7 +24,10 @@ import { qualities } from "../lib/audio";
 /** Модели, на которых все ИИ-модули прошли живой прогон (scripts/live-ai-v2.ts). */
 export const verifiedModels = [
   { id: "openai/gpt-6.1-sol", label: "GPT-6.1-sol · по умолчанию" },
-  { id: "anthropic/claude-haiku-5.5", label: "Claude Haiku 5.5 · дешевле всех" },
+  {
+    id: "anthropic/claude-haiku-5.5",
+    label: "Claude Haiku 5.5 · дешевле всех",
+  },
   { id: "google/gemini-3.8-flash", label: "Gemini 3.8 Flash" },
 ];
 export function Settings({
@@ -209,10 +217,14 @@ export function Settings({
             Предпочтение: GPT-6.1-sol. Доступность и цена проверяются при
             запросе; автоматической подмены на другую платную модель нет.
           </p>
-          <div className="model-chips" role="group" aria-label="Проверенные модели">
+          <div
+            className="model-chips"
+            role="group"
+            aria-label="Проверенные модели"
+          >
             <small>
-              Проверены живым прогоном всех ИИ-модулей (4 ноября 2026). Если провайдер недоступен в
-              вашем регионе, выберите другую:
+              Проверены живым прогоном всех ИИ-модулей (4 ноября 2026). Если
+              провайдер недоступен в вашем регионе, выберите другую:
             </small>
             {verifiedModels.map((m) => (
               <button
@@ -290,7 +302,9 @@ export function Settings({
               <ShieldCheck size={22} />
               <h2>Конфиденциальность</h2>
             </div>
-            <button className="button secondary" onClick={onRecordings}>Открыть голосовые записи</button>
+            <button className="button secondary" onClick={onRecordings}>
+              Открыть голосовые записи
+            </button>
             <label className="toggle-row">
               <span>
                 <strong>Приватный режим</strong>
@@ -393,26 +407,64 @@ export function Settings({
               Уровень по умолчанию
               <select
                 aria-label="Уровень по умолчанию"
-                value={prefs.difficulty}
-                onChange={(e) => update({ difficulty: e.target.value as Difficulty })}
+                value={prefs.trainingMode}
+                onChange={(e) => {
+                  const value = e.target.value as TrainingMode;
+                  update({
+                    trainingMode: value,
+                    difficulty: trainingProfiles[value].difficulty,
+                  });
+                }}
               >
-                {Object.entries(difficultyLabels).map(([value, label]) => (
+                {trainingModes.map((value) => (
                   <option key={value} value={value}>
-                    {label}
+                    {trainingProfiles[value].label}
                   </option>
                 ))}
               </select>
             </label>
             {(
               [
-                ["hints", "Показывать готовые фразы", "Выключите для режима «без подсказок» — отвечайте только своими словами."],
-                ["showState", "Показывать состояние собеседника", "Словесное описание условной модели симуляции, а не измерение эмоций."],
-                ["preferAI", "Предпочитать живого ИИ-собеседника", "Сценарии открываются в режиме ИИ: больше вариантов реакций и поворотов. Нужен ключ OpenRouter и согласие на каждую репетицию."],
-                ["pauseBeforeReply", "Пауза перед ответом", "Четыре секунды «вдох-выдох» после реплики собеседника, чтобы не отвечать импульсивно."],
-                ["twists", "Неожиданные повороты", "На уровнях 3–5 и в режиме ИИ собеседник может логично сменить аргумент или поставить условие."],
-                ["voiceReplies", "Озвучивать реплики собеседника", "Только локальным голосом устройства."],
-                ["handsFree", "Голосовой диалог без рук", "После реплики собеседника приложение слушает ваш ответ. Только локальное распознавание."],
-                ["autoSend", "Отправлять распознанный текст сразу", "Иначе текст появится в поле — его можно поправить. В режиме ИИ действует согласие на облачную обработку."],
+                [
+                  "hints",
+                  "Показывать готовые фразы",
+                  "Выключите для режима «без подсказок» — отвечайте только своими словами.",
+                ],
+                [
+                  "showState",
+                  "Показывать состояние собеседника",
+                  "Словесное описание условной модели симуляции, а не измерение эмоций.",
+                ],
+                [
+                  "preferAI",
+                  "Предпочитать живого ИИ-собеседника",
+                  "Сценарии открываются в режиме ИИ: больше вариантов реакций и поворотов. Нужен ключ OpenRouter и согласие на каждую репетицию.",
+                ],
+                [
+                  "pauseBeforeReply",
+                  "Пауза перед ответом",
+                  "Четыре секунды «вдох-выдох» после реплики собеседника, чтобы не отвечать импульсивно.",
+                ],
+                [
+                  "twists",
+                  "Неожиданные повороты",
+                  "На уровнях 3–5 и в режиме ИИ собеседник может логично сменить аргумент или поставить условие.",
+                ],
+                [
+                  "voiceReplies",
+                  "Озвучивать реплики собеседника",
+                  "Только локальным голосом устройства.",
+                ],
+                [
+                  "handsFree",
+                  "Голосовой диалог без рук",
+                  "После реплики собеседника приложение слушает ваш ответ. Только локальное распознавание.",
+                ],
+                [
+                  "autoSend",
+                  "Отправлять распознанный текст сразу",
+                  "Иначе текст появится в поле — его можно поправить. В режиме ИИ действует согласие на облачную обработку.",
+                ],
               ] as const
             ).map(([key, label, hint]) => (
               <label className="toggle-row" key={key}>
@@ -445,24 +497,35 @@ export function Settings({
               onClick={() =>
                 void speechSupport().then((s) =>
                   setVoice(
-                    `Озвучивание: ${s.tts ? "доступно локально" : "нет локального русского голоса"}. Распознавание: ${s.recognition ? "доступно на устройстве" : s.reason ?? "недоступно"}.`,
+                    `Озвучивание: ${s.tts ? "доступно локально" : "нет локального русского голоса"}. Распознавание: ${s.recognition ? "доступно на устройстве" : (s.reason ?? "недоступно")}.`,
                   ),
                 )
               }
             >
               Проверить голосовые функции
             </button>
-            {voice && <p className="micro-copy" role="status">{voice}</p>}
+            {voice && (
+              <p className="micro-copy" role="status">
+                {voice}
+              </p>
+            )}
             <small>
-              Распознанный текст и аудио не отправляются в облако автоматически. Собственные записи
-              остаются только на устройстве.
+              Распознанный текст и аудио не отправляются в облако автоматически.
+              Собственные записи остаются только на устройстве.
             </small>
           </section>
           <p className="micro-copy">
-            Репетиция · 2.1.1
+            Репетиция · 3.0.0-alpha.1
             <br />
             Практика общения без оценок личности.
           </p>
+          <MemorySettings
+            enabled={prefs.scenarioMemoryEnabled}
+            onToggle={(scenarioMemoryEnabled) =>
+              update({ scenarioMemoryEnabled })
+            }
+            notify={notify}
+          />
         </aside>
       </div>
     </>

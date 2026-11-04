@@ -46,7 +46,9 @@ export const findScenario = (id: string) => scenarios.find((s) => s.id === id);
 
 const legacyBranches = ["calm", "guilt", "pressure"] as const;
 const legacyThreshold = (difficulty: Difficulty) =>
-  ({ easy: 0.65, medium: 0.25, emotional: 0.18, hard: 0.1, extreme: 0.05 })[difficulty];
+  ({ easy: 0.65, medium: 0.25, emotional: 0.18, hard: 0.1, extreme: 0.05 })[
+    difficulty
+  ];
 
 /** Переход v1: "$branch" разрешается в calm/guilt/pressure. */
 export function nextNode(
@@ -58,7 +60,10 @@ export function nextNode(
 ): string {
   let resolved = target;
   if (target === "$branch") {
-    if (branch !== "auto" && (legacyBranches as readonly string[]).includes(branch))
+    if (
+      branch !== "auto" &&
+      (legacyBranches as readonly string[]).includes(branch)
+    )
       resolved = branch;
     else
       resolved =
@@ -98,6 +103,7 @@ export interface EngineOptions {
   persona?: PersonaId;
   twists: boolean;
   random?: () => number;
+  maxTurns?: number;
 }
 export interface StepResult extends EngineState {
   skill: Skill;
@@ -106,7 +112,10 @@ export interface StepResult extends EngineState {
   terminal: boolean;
 }
 
-export function startState(scenario: Scenario, options: Pick<EngineOptions, "difficulty" | "persona">): EngineState {
+export function startState(
+  scenario: Scenario,
+  options: Pick<EngineOptions, "difficulty" | "persona">,
+): EngineState {
   return {
     nodeId: scenario.start,
     sim: initialState(options.persona ?? scenario.persona, options.difficulty),
@@ -119,12 +128,17 @@ const kindOf = (scenario: Scenario, id: string): NodeKind =>
   (scenario.nodes[id]?.terminal ? "end" : (id as NodeKind));
 
 /** Для свободного текста выбирается вариант с тем же типом реплики, иначе — ясный. */
-export function matchChoice(node: ScenarioNode, c: Classification): Choice | undefined {
+export function matchChoice(
+  node: ScenarioNode,
+  c: Classification,
+): Choice | undefined {
   for (const skill of c.skills) {
     const hit = node.choices.find((choice) => choice.skill === skill);
     if (hit) return hit;
   }
-  return node.choices.find((choice) => choice.skill === "clear") ?? node.choices[0];
+  return (
+    node.choices.find((choice) => choice.skill === "clear") ?? node.choices[0]
+  );
 }
 
 /** Жёсткий предел длины: после него движок ведёт разговор к завершению. */
@@ -151,11 +165,21 @@ export function step(
   else target = choice.next;
   let resolved: string;
   if (target === "$branch") {
-    resolved = nextNode(scenario, target, options.branch, options.difficulty, options.random);
+    resolved = nextNode(
+      scenario,
+      target,
+      options.branch,
+      options.difficulty,
+      options.random,
+    );
   } else if (target === "$react") {
     const candidates = (choice?.options ?? [])
       .filter((id) => scenario.nodes[id])
-      .map((id) => ({ id, kind: kindOf(scenario, id), outcome: scenario.nodes[id].outcome }));
+      .map((id) => ({
+        id,
+        kind: kindOf(scenario, id),
+        outcome: scenario.nodes[id].outcome,
+      }));
     const forced =
       turn === 1 && options.branch !== "auto"
         ? candidates.find((c) => c.kind === options.branch)
@@ -168,7 +192,7 @@ export function step(
         difficulty: options.difficulty,
         visits: state.visits,
         turn,
-        maxTurns: maxTurnsFor(options.difficulty),
+        maxTurns: options.maxTurns ?? maxTurnsFor(options.difficulty),
         twistsEnabled: options.twists,
         random: options.random,
       });
@@ -177,10 +201,19 @@ export function step(
   }
   if (!scenario.nodes[resolved]) throw new Error("Ветка сценария отсутствует");
   // Защита от бесконечного разговора даже в собственных JSON-деревьях.
-  if (turn >= hardLimit(options.difficulty) && !scenario.nodes[resolved].terminal) {
-    resolved = scenario.nodes.followup && state.nodeId !== "followup"
-      ? "followup"
-      : (Object.keys(scenario.nodes).find((id) => scenario.nodes[id].terminal) ?? resolved);
+  if (
+    turn >=
+      (options.maxTurns
+        ? options.maxTurns + 4
+        : hardLimit(options.difficulty)) &&
+    !scenario.nodes[resolved].terminal
+  ) {
+    resolved =
+      scenario.nodes.followup && state.nodeId !== "followup"
+        ? "followup"
+        : (Object.keys(scenario.nodes).find(
+            (id) => scenario.nodes[id].terminal,
+          ) ?? resolved);
   }
   const next = scenario.nodes[resolved];
   return {
@@ -213,9 +246,13 @@ export function makeCustomScenario(
     category: "Просьбы, отказы и границы",
     role: role.trim() || "Собеседник",
     persona,
-    context: context.trim().length >= 10 ? context.trim() : `${context.trim()} — ситуация, которую хочется обсудить.`,
+    context:
+      context.trim().length >= 10
+        ? context.trim()
+        : `${context.trim()} — ситуация, которую хочется обсудить.`,
     goal: goal.trim().length >= 5 ? goal.trim() : `Цель: ${goal.trim()}`,
-    counterpartGoal: "Сохранить свои интересы и понять, почему разговор важен для вас.",
+    counterpartGoal:
+      "Сохранить свои интересы и понять, почему разговор важен для вас.",
     opening: "Ты хотел о чём-то поговорить? Я слушаю.",
     openings: [
       `Я хочу обсудить: ${goal.trim()}`,
@@ -223,12 +260,15 @@ export function makeCustomScenario(
       "Слушай, это, наверное, ерунда, но… может, мы как-нибудь… ну, не знаю…",
     ],
     calm: "Понимаю. Какой следующий шаг ты предлагаешь?",
-    guilt: "Но ты же понимаешь, что мне будет неудобно? Почему я должен уступать?",
+    guilt:
+      "Но ты же понимаешь, что мне будет неудобно? Почему я должен уступать?",
     pressure: "Я не согласен. Объясни, почему мы должны делать по-твоему.",
-    example: "Например, это повторялось несколько раз за последнее время, и каждый раз мне было тяжело.",
+    example:
+      "Например, это повторялось несколько раз за последнее время, и каждый раз мне было тяжело.",
     hidden: "Если честно, мне страшно, что это изменит наши отношения.",
     objection: "А по-моему, проблема вообще не в этом.",
-    memory: "Ты в прошлый раз тоже поднимал похожий вопрос, а потом сам всё отменил.",
+    memory:
+      "Ты в прошлый раз тоже поднимал похожий вопрос, а потом сам всё отменил.",
     twist: "Хорошо, но тогда у меня тоже есть условие.",
     twistType: "counter-condition",
     partial: "Ладно, частично я готов согласиться. Но не во всём.",

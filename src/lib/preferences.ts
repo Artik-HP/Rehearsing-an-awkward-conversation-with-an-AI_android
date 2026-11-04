@@ -1,6 +1,11 @@
 import { difficulties } from "../../shared/types";
 import type { CoachStyle, Difficulty } from "../../shared/types";
 import type { AudioQuality } from "./audio";
+import {
+  modeFromDifficulty,
+  trainingModes,
+} from "../../shared/difficulty-controller";
+import type { TrainingMode } from "../../shared/difficulty-controller";
 export interface Preferences {
   theme: "light" | "dark";
   privateMode: boolean;
@@ -26,6 +31,8 @@ export interface Preferences {
   pauseBeforeReply: boolean;
   /** Открывать репетиции сразу в режиме живого ИИ-собеседника. */
   preferAI: boolean;
+  trainingMode: TrainingMode;
+  scenarioMemoryEnabled: boolean;
 }
 export const defaults: Preferences = {
   theme: "light",
@@ -43,8 +50,11 @@ export const defaults: Preferences = {
   speechRate: 1,
   pauseBeforeReply: false,
   preferAI: false,
+  trainingMode: "normal",
+  scenarioMemoryEnabled: false,
 };
-const bool = (v: unknown, fallback: boolean) => (typeof v === "boolean" ? v : fallback);
+const bool = (v: unknown, fallback: boolean) =>
+  typeof v === "boolean" ? v : fallback;
 export function readPreferences(): Preferences {
   try {
     const value = JSON.parse(
@@ -68,11 +78,21 @@ export function readPreferences(): Preferences {
       handsFree: bool(value.handsFree, defaults.handsFree),
       autoSend: bool(value.autoSend, defaults.autoSend),
       speechRate:
-        typeof value.speechRate === "number" && value.speechRate >= 0.6 && value.speechRate <= 1.6
+        typeof value.speechRate === "number" &&
+        value.speechRate >= 0.6 &&
+        value.speechRate <= 1.6
           ? value.speechRate
           : 1,
       pauseBeforeReply: bool(value.pauseBeforeReply, defaults.pauseBeforeReply),
       preferAI: bool(value.preferAI, defaults.preferAI),
+      trainingMode: trainingModes.includes(value.trainingMode)
+        ? value.trainingMode
+        : modeFromDifficulty(
+            (difficulties as readonly string[]).includes(value.difficulty)
+              ? value.difficulty
+              : defaults.difficulty,
+          ),
+      scenarioMemoryEnabled: value.scenarioMemoryEnabled === true,
     };
   } catch {
     return { ...defaults };

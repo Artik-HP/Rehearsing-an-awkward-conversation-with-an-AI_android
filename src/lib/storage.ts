@@ -1,9 +1,18 @@
 import { openDB } from "idb";
 import { isAndroid, native } from "./native";
 import type { DBSchema } from "idb";
-import type { Difficulty, Message, Outcome, Scenario, SimState } from "../../shared/types";
+import type {
+  Difficulty,
+  Message,
+  Outcome,
+  Scenario,
+  SimState,
+} from "../../shared/types";
+import type { TrainingMode } from "../../shared/difficulty-controller";
+import { normalizeMemory } from "../../shared/conversation-memory";
 
 export interface Attempt {
+  trainingMode?: TrainingMode;
   id: string;
   scenario: Scenario;
   messages: Message[];
@@ -54,6 +63,7 @@ export interface Favorite {
   date: string;
 }
 interface RehearsalDB extends DBSchema {
+  scenarioMemory: { key: string; value: ScenarioMemory };
   attempts: { key: string; value: Attempt };
   recordings: { key: string; value: Recording };
   favorites: { key: string; value: Favorite };
@@ -62,8 +72,8 @@ interface RehearsalDB extends DBSchema {
 }
 let database: ReturnType<typeof openDB<RehearsalDB>> | undefined;
 const db = () =>
-  (database ??= openDB<RehearsalDB>("rehearsal-local", 2, {
-    // Обновление 1 → 2 только добавляет хранилище заметок: данные пользователя не трогаются.
+  (database ??= openDB<RehearsalDB>("rehearsal-local", 3, {
+    // Versions 1 → 2 → 3 only add stores. Existing rows, IDs, and audio Blobs stay intact.
     upgrade(value) {
       for (const name of [
         "attempts",
@@ -71,12 +81,38 @@ const db = () =>
         "favorites",
         "scenarios",
         "notes",
+        "scenarioMemory",
       ] as const)
         if (!value.objectStoreNames.contains(name))
           value.createObjectStore(name, { keyPath: "id" });
     },
+    blocked() {
+      if (typeof window !== "undefined")
+        window.dispatchEvent(new Event("rehearsal-storage-blocked"));
+    },
+    blocking() {
+      void database?.then((value) => value.close());
+    },
   }));
+export interface ScenarioMemory {
+  id: string;
+  title: string;
+  facts: string[];
+  date: string;
+  sensitive: boolean;
+}
 export const storage = {
+  async scenarioMemories() {
+    return await (await db()).getAll("scenarioMemory");
+  },
+  async scenarioMemory(id: string) {
+    return await (await db()).get("scenarioMemory", id);
+  },
+  async saveScenarioMemory(value: ScenarioMemory) {
+    await (
+      await db()
+    ).put("scenarioMemory", { ...value, facts: normalizeMemory(value.facts) });
+  },
   async attempts() {
     return (await (await db()).getAll("attempts")).sort((a, b) =>
       b.date.localeCompare(a.date),
@@ -123,7 +159,13 @@ export const storage = {
     await (await db()).put("scenarios", value);
   },
   async remove(
-    store: "attempts" | "recordings" | "favorites" | "scenarios" | "notes",
+    store:
+      | "attempts"
+      | "recordings"
+      | "favorites"
+      | "scenarios"
+      | "notes"
+      | "scenarioMemory",
     id: string,
   ) {
     await (await db()).delete(store, id);
@@ -134,7 +176,14 @@ export const storage = {
   async clear() {
     const value = await db();
     const tx = value.transaction(
-      ["attempts", "recordings", "favorites", "scenarios", "notes"],
+      [
+        "attempts",
+        "recordings",
+        "favorites",
+        "scenarios",
+        "notes",
+        "scenarioMemory",
+      ],
       "readwrite",
     );
     for (const name of tx.objectStoreNames) await tx.objectStore(name).clear();
