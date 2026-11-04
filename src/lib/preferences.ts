@@ -1,0 +1,72 @@
+import { difficulties } from "../../shared/types";
+import type { CoachStyle, Difficulty } from "../../shared/types";
+import type { AudioQuality } from "./audio";
+export interface Preferences {
+  theme: "light" | "dark";
+  privateMode: boolean;
+  quality: AudioQuality;
+  coachStyle: CoachStyle;
+  model: string;
+  /* --- версия 2 --- */
+  difficulty: Difficulty;
+  /** Показывать готовые фразы. Выключено — режим «без подсказок». */
+  hints: boolean;
+  /** Показывать словесное описание внутреннего состояния собеседника. */
+  showState: boolean;
+  /** Разрешить неожиданные повороты (уровни 3–5 и ИИ). */
+  twists: boolean;
+  /** Озвучивать реплики собеседника локальным голосом. */
+  voiceReplies: boolean;
+  /** После озвучивания автоматически слушать ответ (только локальное распознавание). */
+  handsFree: boolean;
+  /** Отправлять распознанный текст без подтверждения. */
+  autoSend: boolean;
+  speechRate: number;
+}
+export const defaults: Preferences = {
+  theme: "light",
+  privateMode: false,
+  quality: "standard",
+  coachStyle: "supportive",
+  model: "",
+  difficulty: "medium",
+  hints: true,
+  showState: true,
+  twists: true,
+  voiceReplies: false,
+  handsFree: false,
+  autoSend: false,
+  speechRate: 1,
+};
+const bool = (v: unknown, fallback: boolean) => (typeof v === "boolean" ? v : fallback);
+export function readPreferences(): Preferences {
+  try {
+    const value = JSON.parse(
+      localStorage.getItem("rehearsal-settings") ?? "{}",
+    );
+    return {
+      theme: value.theme === "dark" ? "dark" : "light",
+      privateMode: value.privateMode === true,
+      quality: value.quality === "high" ? "high" : "standard",
+      coachStyle: ["supportive", "neutral", "strict"].includes(value.coachStyle)
+        ? value.coachStyle
+        : "supportive",
+      model: typeof value.model === "string" ? value.model.slice(0, 150) : "",
+      difficulty: (difficulties as readonly string[]).includes(value.difficulty)
+        ? value.difficulty
+        : defaults.difficulty,
+      hints: bool(value.hints, defaults.hints),
+      showState: bool(value.showState, defaults.showState),
+      twists: bool(value.twists, defaults.twists),
+      voiceReplies: bool(value.voiceReplies, defaults.voiceReplies),
+      handsFree: bool(value.handsFree, defaults.handsFree),
+      autoSend: bool(value.autoSend, defaults.autoSend),
+      speechRate:
+        typeof value.speechRate === "number" && value.speechRate >= 0.6 && value.speechRate <= 1.6
+          ? value.speechRate
+          : 1,
+    };
+  } catch {
+    return { ...defaults };
+  }
+}

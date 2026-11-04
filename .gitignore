@@ -1,0 +1,17 @@
+node_modules/
+dist/
+dist-server/
+.env
+.env.*
+!.env.example
+*.log
+*.tsbuildinfo
+test-results/
+playwright-report/
+coverage/
+.DS_Store
+.tools/
+android/.gradle/
+android/local.properties
+android/**/build/
+artifacts/

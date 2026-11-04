@@ -1,0 +1,245 @@
+/**
+ * Conversation Engine 2.0 — автономный режим.
+ *
+ * Граф сценария задаёт возможные реплики, а выбор конкретной реакции
+ * собеседника зависит от внутреннего состояния симуляции (доверие,
+ * раздражение и т. д.), характера персонажа, уровня сложности, повторов
+ * и длины разговора. Свободный текст пользователя классифицируется
+ * по объяснимым маркерам и влияет на состояние так же, как готовые фразы.
+ */
+import seeds from "../data/seeds.json";
+import { buildScenario, terminalTexts } from "../../shared/graph";
+import type { Seed } from "../../shared/graph";
+import { scenarioSchema } from "../../shared/types";
+import type {
+  Branch,
+  Choice,
+  Difficulty,
+  NodeKind,
+  PersonaId,
+  Scenario,
+  ScenarioNode,
+  SimState,
+  Skill,
+} from "../../shared/types";
+import {
+  applyReply,
+  applySkill,
+  chooseReaction,
+  classifyReply,
+  initialState,
+  maxTurnsFor,
+} from "../../shared/simulation";
+import type { Classification } from "../../shared/simulation";
+
+export { analyze } from "./analysis";
+
+/** Встроенная библиотека: проверена тестами, на устройстве строится без повторной проверки. */
+export const scenarios: Scenario[] = (seeds as Seed[]).map((seed) =>
+  buildScenario(seed, {}, false),
+);
+export const findScenario = (id: string) => scenarios.find((s) => s.id === id);
+
+/* ------------------------------------------------------------------ */
+/* Совместимость с версией 1.0                                         */
+/* ------------------------------------------------------------------ */
+
+const legacyBranches = ["calm", "guilt", "pressure"] as const;
+const legacyThreshold = (difficulty: Difficulty) =>
+  ({ easy: 0.65, medium: 0.25, emotional: 0.18, hard: 0.1, extreme: 0.05 })[difficulty];
+
+/** Переход v1: "$branch" разрешается в calm/guilt/pressure. */
+export function nextNode(
+  scenario: Scenario,
+  target: string,
+  branch: Branch,
+  difficulty: Difficulty,
+  random = Math.random,
+): string {
+  let resolved = target;
+  if (target === "$branch") {
+    if (branch !== "auto" && (legacyBranches as readonly string[]).includes(branch))
+      resolved = branch;
+    else
+      resolved =
+        random() < legacyThreshold(difficulty)
+          ? "calm"
+          : random() < 0.5
+            ? "guilt"
+            : "pressure";
+  }
+  if (!scenario.nodes[resolved]) throw new Error("Ветка сценария отсутствует");
+  return resolved;
+}
+/** Цель свободного ответа в сценариях v1 без маркированных вариантов. */
+export function freeReplyTarget(nodeId: string): string {
+  return nodeId === "start"
+    ? "$branch"
+    : ["calm", "followup"].includes(nodeId)
+      ? "finish"
+      : "followup";
+}
+
+/* ------------------------------------------------------------------ */
+/* Шаг разговора                                                        */
+/* ------------------------------------------------------------------ */
+
+export interface EngineState {
+  nodeId: string;
+  sim: SimState;
+  visits: Record<string, number>;
+  /** Номер реплики пользователя (0 — разговор ещё не начат). */
+  turn: number;
+}
+export interface EngineOptions {
+  difficulty: Difficulty;
+  /** Выбранная пользователем первая реакция собеседника ("auto" — по состоянию). */
+  branch: Branch;
+  persona?: PersonaId;
+  twists: boolean;
+  random?: () => number;
+}
+export interface StepResult extends EngineState {
+  skill: Skill;
+  classification?: Classification;
+  reply: { text: string; nodeId: string; kind?: NodeKind };
+  terminal: boolean;
+}
+
+export function startState(scenario: Scenario, options: Pick<EngineOptions, "difficulty" | "persona">): EngineState {
+  return {
+    nodeId: scenario.start,
+    sim: initialState(options.persona ?? scenario.persona, options.difficulty),
+    visits: { [scenario.start]: 1 },
+    turn: 0,
+  };
+}
+const kindOf = (scenario: Scenario, id: string): NodeKind =>
+  scenario.nodes[id]?.kind ??
+  (scenario.nodes[id]?.terminal ? "end" : (id as NodeKind));
+
+/** Для свободного текста выбирается вариант с тем же типом реплики, иначе — ясный. */
+export function matchChoice(node: ScenarioNode, c: Classification): Choice | undefined {
+  for (const skill of c.skills) {
+    const hit = node.choices.find((choice) => choice.skill === skill);
+    if (hit) return hit;
+  }
+  return node.choices.find((choice) => choice.skill === "clear") ?? node.choices[0];
+}
+
+/** Жёсткий предел длины: после него движок ведёт разговор к завершению. */
+const hardLimit = (d: Difficulty) => maxTurnsFor(d) + 4;
+
+export function step(
+  scenario: Scenario,
+  state: EngineState,
+  input: { text: string; choice?: Choice },
+  options: EngineOptions,
+): StepResult {
+  const node = scenario.nodes[state.nodeId];
+  if (!node || node.terminal) throw new Error("Разговор уже завершён");
+  const persona = options.persona ?? scenario.persona;
+  const classification = input.choice ? undefined : classifyReply(input.text);
+  const choice = input.choice ?? matchChoice(node, classification!);
+  const skill: Skill = input.choice?.skill ?? classification!.primary;
+  const sim = classification
+    ? applyReply(state.sim, classification, persona, options.difficulty)
+    : applySkill(state.sim, skill, persona, options.difficulty);
+  const turn = state.turn + 1;
+  let target: string;
+  if (!choice) target = freeReplyTarget(state.nodeId);
+  else target = choice.next;
+  let resolved: string;
+  if (target === "$branch") {
+    resolved = nextNode(scenario, target, options.branch, options.difficulty, options.random);
+  } else if (target === "$react") {
+    const candidates = (choice?.options ?? [])
+      .filter((id) => scenario.nodes[id])
+      .map((id) => ({ id, kind: kindOf(scenario, id), outcome: scenario.nodes[id].outcome }));
+    const forced =
+      turn === 1 && options.branch !== "auto"
+        ? candidates.find((c) => c.kind === options.branch)
+        : undefined;
+    resolved =
+      forced?.id ??
+      chooseReaction(candidates, {
+        state: sim,
+        persona,
+        difficulty: options.difficulty,
+        visits: state.visits,
+        turn,
+        maxTurns: maxTurnsFor(options.difficulty),
+        twistsEnabled: options.twists,
+        random: options.random,
+      });
+  } else {
+    resolved = target;
+  }
+  if (!scenario.nodes[resolved]) throw new Error("Ветка сценария отсутствует");
+  // Защита от бесконечного разговора даже в собственных JSON-деревьях.
+  if (turn >= hardLimit(options.difficulty) && !scenario.nodes[resolved].terminal) {
+    resolved = scenario.nodes.followup && state.nodeId !== "followup"
+      ? "followup"
+      : (Object.keys(scenario.nodes).find((id) => scenario.nodes[id].terminal) ?? resolved);
+  }
+  const next = scenario.nodes[resolved];
+  return {
+    nodeId: resolved,
+    sim,
+    visits: { ...state.visits, [resolved]: (state.visits[resolved] ?? 0) + 1 },
+    turn,
+    skill,
+    classification,
+    reply: { text: next.text, nodeId: resolved, kind: next.kind },
+    terminal: !!next.terminal,
+  };
+}
+
+/* ------------------------------------------------------------------ */
+/* Собственный сценарий без ИИ                                          */
+/* ------------------------------------------------------------------ */
+
+/** Строит полноценный граф v2 из четырёх полей формы. */
+export function makeCustomScenario(
+  title: string,
+  context: string,
+  goal: string,
+  role: string,
+  persona: PersonaId = "kind-disagreeing",
+): Scenario {
+  const seed: Seed = {
+    id: `custom-${crypto.randomUUID()}`,
+    title: title.trim(),
+    category: "Просьбы, отказы и границы",
+    role: role.trim() || "Собеседник",
+    persona,
+    context: context.trim().length >= 10 ? context.trim() : `${context.trim()} — ситуация, которую хочется обсудить.`,
+    goal: goal.trim().length >= 5 ? goal.trim() : `Цель: ${goal.trim()}`,
+    counterpartGoal: "Сохранить свои интересы и понять, почему разговор важен для вас.",
+    opening: "Ты хотел о чём-то поговорить? Я слушаю.",
+    openings: [
+      `Я хочу обсудить: ${goal.trim()}`,
+      "Мне важно спокойно обсудить эту ситуацию — и важно услышать тебя.",
+      "Слушай, это, наверное, ерунда, но… может, мы как-нибудь… ну, не знаю…",
+    ],
+    calm: "Понимаю. Какой следующий шаг ты предлагаешь?",
+    guilt: "Но ты же понимаешь, что мне будет неудобно? Почему я должен уступать?",
+    pressure: "Я не согласен. Объясни, почему мы должны делать по-твоему.",
+    example: "Например, это повторялось несколько раз за последнее время, и каждый раз мне было тяжело.",
+    hidden: "Если честно, мне страшно, что это изменит наши отношения.",
+    objection: "А по-моему, проблема вообще не в этом.",
+    memory: "Ты в прошлый раз тоже поднимал похожий вопрос, а потом сам всё отменил.",
+    twist: "Хорошо, но тогда у меня тоже есть условие.",
+    twistType: "counter-condition",
+    partial: "Ладно, частично я готов согласиться. Но не во всём.",
+    firm: `Я понимаю тебя. Моя просьба остаётся прежней: ${goal.trim()}`,
+    compromise: "Давай найдём вариант, который учтёт интересы нас обоих.",
+    close: "Спасибо. Давай зафиксируем договорённость.",
+  };
+  return scenarioSchema.parse({
+    ...buildScenario(seed),
+    custom: true,
+    tag: "Мой сценарий",
+  });
+}
+export { terminalTexts };
