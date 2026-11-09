@@ -96,6 +96,13 @@ try {
       stores,
       settingsHash: await hash(settings),
       legacySettingsHash: await hash(JSON.stringify(legacy)),
+      // 4.0: поля, которые новая версия дописывает при первом запуске. Без них строка
+      // настроек должна побайтно совпасть с прежней — значит, значения владельца не тронуты.
+      additiveStrippedHash: await (async () => {
+        const v = JSON.parse(settings || "{}");
+        for (const k of ["retentionDays", "personalized"]) delete v[k];
+        return hash(JSON.stringify(v));
+      })(),
       keyConfigured: (
         await window.Capacitor.Plugins.RehearsalNative.keyStatus()
       ).configured,
@@ -118,7 +125,8 @@ try {
     );
     result.settingsPreserved =
       before.settingsHash === data.settingsHash ||
-      before.settingsHash === data.legacySettingsHash;
+      before.settingsHash === data.legacySettingsHash ||
+      before.settingsHash === data.additiveStrippedHash;
     result.settingsMigrationAdditive =
       before.settingsHash !== data.settingsHash && result.settingsPreserved;
     result.keyStillConfigured = before.keyConfigured && data.keyConfigured;
