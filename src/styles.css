@@ -2975,3 +2975,6 @@ footer {
 .why-view ol { padding-left: 18px; display: grid; gap: 8px; font-size: 13px; }
 .why-view li .button, .mirror-view li .button { margin-top: 4px; }
 .mirror-view details p { font-size: 13px; margin: 6px 0; }
+.branch-map { margin: 12px 0; font-size: 13px; }
+.branch-map ol { padding-left: 18px; display: grid; gap: 6px; }
+.branch-map ul { padding-left: 16px; margin: 4px 0; display: grid; gap: 2px; }

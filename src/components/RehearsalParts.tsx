@@ -205,6 +205,31 @@ export function OutcomesPanel({
         Сравнение показывает, как менялись реакции виртуального собеседника на
         разные формулировки. Это не прогноз поведения реального человека.
       </p>
+      {/* 4.0 §12: карта ветвлений — развилки по номеру реплики пользователя. */}
+      <div className="branch-map" aria-label="Карта ветвлений">
+        <h3>Карта ветвлений</h3>
+        <ol>
+          {[...new Set(rows.map((r) => r.from))]
+            .sort((x, y) => x - y)
+            .map((from) => (
+              <li key={from}>
+                <span>
+                  Развилка на реплике {rows[0].messages.slice(0, from + 1).filter((m) => m.role === "user").length}
+                </span>
+                <ul>
+                  {rows
+                    .filter((r) => r.from === from)
+                    .map((r) => (
+                      <li key={r.label}>
+                        <strong>{r.label}:</strong> «{(r.messages[r.from]?.content ?? "—").slice(0, 60)}» →{" "}
+                        {r.outcome ? outcomeLabels[r.outcome as keyof typeof outcomeLabels] : "не завершено"}
+                      </li>
+                    ))}
+                </ul>
+              </li>
+            ))}
+        </ol>
+      </div>
       <div className="outcome-grid">
         {rows.map((row) => {
           const said = row.messages[row.from];

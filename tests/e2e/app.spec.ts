@@ -381,6 +381,8 @@ test("hint-free mode, editing a suggestion and returning to a moment keeps both 
     page.getByText("Один разговор — несколько исходов"),
   ).toBeVisible();
   await expect(page.locator(".outcome-grid article")).toHaveCount(2);
+  await expect(page.getByRole("heading", { name: "Карта ветвлений" })).toBeVisible();
+  await expect(page.getByText(/Развилка на реплике 1/)).toBeVisible();
   await page.goto("/#progress");
   await expect(page.getByText(/Завершённые разговоры: 1/)).toBeVisible();
 });
