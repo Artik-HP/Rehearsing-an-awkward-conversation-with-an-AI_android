@@ -22,6 +22,7 @@ import {
   TrendingUp,
   History,
   House,
+  CircleHelp,
   Leaf,
   MessageCircle,
   Mic,
@@ -65,6 +66,10 @@ import { Drills } from "./pages/Drills";
 import { Builder } from "./pages/Builder";
 import { Settings } from "./pages/Settings";
 import { QuickPreparation } from "./components/QuickPreparation";
+import { CreateConversation } from "./pages/CreateConversation";
+import { Help } from "./pages/Help";
+import { Onboarding, shouldShowOnboarding } from "./components/Onboarding";
+import { openGuide } from "./components/HelpTip";
 
 type Page =
   | "home"
@@ -77,6 +82,8 @@ type Page =
   | "modes"
   | "progress"
   | "drills"
+  | "create"
+  | "help"
   | "practice";
 const navigation: { id: Page; label: string; icon: LucideIcon }[] = [
   { id: "home", label: dictionaries.ru.home, icon: House },
@@ -87,6 +94,7 @@ const navigation: { id: Page; label: string; icon: LucideIcon }[] = [
   { id: "history", label: dictionaries.ru.history, icon: History },
   { id: "progress", label: "Прогресс", icon: TrendingUp },
   { id: "favorites", label: dictionaries.ru.favorites, icon: Star },
+  { id: "help", label: "Справка", icon: CircleHelp },
 ];
 const categoryIcons = [
   HeartHandshake,
@@ -123,6 +131,8 @@ const pageFromHash = (): Page => {
     "modes",
     "progress",
     "drills",
+    "create",
+    "help",
     "practice",
   ].includes(hash)
     ? (hash as Page)
@@ -193,6 +203,7 @@ export default function App() {
   const [page, setPage] = useState<Page>(pageFromHash);
   const [prefs, setPrefs] = useState<Preferences>(readPreferences);
   const [draft, setDraft] = useState(loadDraft);
+  const [onboarding, setOnboarding] = useState(shouldShowOnboarding);
   const [selected, setSelected] = useState<Scenario | null>(null);
   const [initialAttempt, setInitialAttempt] = useState<Attempt>();
   const [practiceMode, setPracticeMode] = useState<"offline" | "ai">("offline");
@@ -399,9 +410,12 @@ export default function App() {
               ? "Голосовые записи"
               : page === "settings"
                 ? "Настройки"
+                : page === "create"
+                  ? "Создать свой разговор"
                 : navigation.find((item) => item.id === page)?.label;
   return (
     <div className="app-shell">
+      {onboarding && <Onboarding onClose={() => setOnboarding(false)} />}
       <a
         className="skip-link"
         href="#main-content"
@@ -558,10 +572,16 @@ export default function App() {
                   </p>
                   <button
                     className="button lime"
+                    onClick={() => navigate("create")}
+                  >
+                    Создать свой разговор
+                    <ArrowRight size={18} />
+                  </button>
+                  <button
+                    className="button subtle"
                     onClick={() => start(scenarios[0])}
                   >
                     Начать репетицию
-                    <ArrowRight size={18} />
                   </button>
                   <div className="hero-footnote">
                     <ShieldCheck size={14} />
@@ -891,6 +911,18 @@ export default function App() {
             />
           )}
           {page === "drills" && <Drills notify={notify} prefs={prefs} />}
+          {page === "create" && (
+            <CreateConversation
+              mine={custom.filter((s) => s.custom)}
+              onStart={(scenario, level) =>
+                start(scenario, undefined, "ai", { difficulty: level.difficulty, trainingMode: level.mode })
+              }
+              onChanged={() => void refresh()}
+              notify={notify}
+              onGuide={openGuide}
+            />
+          )}
+          {page === "help" && <Help onOnboarding={() => setOnboarding(true)} />}
           {page === "progress" && (
             <Progress
               attempts={attempts}
@@ -923,6 +955,7 @@ export default function App() {
                 practiceOptions.difficulty as Difficulty | undefined
               }
               resume={practiceOptions.resume}
+              initialTrainingMode={practiceOptions.trainingMode}
               extras={practiceOptions.extras as DoctorExtras | undefined}
               onSaved={() => void refresh()}
               onRetrain={(resume) =>

@@ -10,6 +10,7 @@ import { difficultyLabels } from "../domain/labels";
 import { readableDate, storage } from "../lib/storage";
 import type { Attempt, Note } from "../lib/storage";
 import { personalRecommendations } from "../domain/recommendations";
+import { HelpTip } from "../components/HelpTip";
 
 export const focuses: Record<string, { hint: string; match: (s: Scenario) => boolean }> = {
   "Ясный отказ и границы": { hint: "Сказать «нет» коротко и без оправданий.", match: (s) => s.category === "Просьбы, отказы и границы" },
@@ -154,7 +155,7 @@ export function Progress({
             checked={personalized}
             onChange={(e) => onPersonalized?.(e.target.checked)}
           />
-          Показывать персональные рекомендации
+          Показывать персональные рекомендации <HelpTip id="personalized" />
         </label>
         {personalized && !recommendations.length && (
           <p className="muted">

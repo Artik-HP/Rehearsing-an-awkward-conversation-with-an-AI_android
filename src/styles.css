@@ -2983,3 +2983,17 @@ footer {
 .draft-card p { margin: 4px 0 0; font-size: 13px; color: var(--muted); }
 .speaker { display: block; font-size: 11px; letter-spacing: .02em; color: var(--muted); margin-bottom: 2px; }
 .participant { border: 1px solid var(--line); border-radius: 10px; padding: 10px 12px; margin: 8px 0; }
+/* ===================== 5.1: справка, конструктор, обучение ===================== */
+.label-row { display: inline-flex; align-items: center; gap: 6px; }
+.help-tip { position: relative; display: inline-flex; }
+.help-tip-button { width: 26px; height: 26px; min-width: 26px; border-radius: 50%; border: 1px solid var(--line); background: var(--paper); color: var(--ink); font-size: 14px; line-height: 1; cursor: pointer; display: inline-grid; place-items: center; }
+.help-tip-panel { position: absolute; z-index: 40; top: 30px; left: 50%; transform: translateX(-50%); width: min(300px, 86vw); padding: 12px 14px; border-radius: 12px; background: var(--paper); color: var(--ink); border: 1px solid var(--line); box-shadow: 0 8px 28px rgba(0,0,0,.18); display: grid; gap: 6px; font-size: 13px; font-weight: 400; text-align: left; }
+.help-tip-example { color: var(--muted); }
+.help-tip-actions { display: flex; gap: 12px; justify-content: flex-end; }
+.template-cards { display: flex; flex-wrap: wrap; gap: 8px; margin: 12px 0 16px; }
+.create-form .big { min-height: 52px; font-size: 16px; }
+.my-conversations .row-actions, .onboarding .row-actions { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 6px; }
+.guide-article { margin: 12px 0; }
+.guide-article .simple { font-size: 16px; }
+.modal-backdrop { position: fixed; inset: 0; z-index: 100; background: rgba(0,0,0,.45); display: grid; place-items: center; padding: 16px; }
+.onboarding { max-width: 440px; width: 100%; background: var(--paper); color: var(--ink); border-radius: 16px; padding: 22px; display: grid; gap: 10px; }

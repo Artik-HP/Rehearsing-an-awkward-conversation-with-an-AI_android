@@ -19,6 +19,7 @@ import {
 } from "lucide-react";
 import { levelOf, personaIds } from "../../shared/types";
 import { V3Context, V3Debrief } from "./ScenarioV3Panels";
+import { HelpTip } from "./HelpTip";
 import { reverseRoles } from "../../shared/role-reversal";
 import { nextSpeaker, unpackParticipants } from "../../shared/multi-party";
 import { clearDraft, saveDraft, shouldSaveDraft } from "../lib/draft";
@@ -134,6 +135,7 @@ export function Rehearsal({
   initialMode = "offline",
   initialBranch = "auto",
   initialDifficulty,
+  initialTrainingMode,
   resume,
   extras = {},
   onSaved,
@@ -147,6 +149,7 @@ export function Rehearsal({
   initialMode?: "offline" | "ai";
   initialBranch?: Branch;
   initialDifficulty?: Difficulty;
+  initialTrainingMode?: TrainingMode;
   /** Продолжить с трудного эпизода из истории. */
   resume?: Message[];
   extras?: DoctorExtras;
@@ -157,6 +160,7 @@ export function Rehearsal({
   const [id] = useState(() => crypto.randomUUID());
   const [trainingMode, setTrainingMode] = useState<TrainingMode>(
     initialAttempt?.trainingMode ??
+      initialTrainingMode ??
       (initialDifficulty
         ? modeFromDifficulty(initialDifficulty)
         : prefs.trainingMode),
@@ -993,7 +997,9 @@ export function Rehearsal({
                 </select>
               </label>
               <label>
-                Сложность
+                <span className="label-row">
+                  Сложность <HelpTip id="difficulty" />
+                </span>
                 <select
                   aria-label="Сложность"
                   value={trainingMode}
@@ -1016,7 +1022,9 @@ export function Rehearsal({
               </label>
               {mode === "ai" && (
                 <label>
-                  Длина разговора
+                  <span className="label-row">
+                    Длина разговора <HelpTip id="length" />
+                  </span>
                   <select
                     aria-label="Длина разговора"
                     value={length}
@@ -1054,7 +1062,7 @@ export function Rehearsal({
                   />
                   <span>
                     Поменяться ролями: ИИ говорит от вашего лица, вы отвечаете
-                    за «{scenario.role}»
+                    за «{scenario.role}» <HelpTip id="reverse" />
                     <small>
                       Помогает увидеть ситуацию с другой стороны. Позиция,
                       которую играет ИИ, — модель по описанию сценария, а не
@@ -1151,8 +1159,11 @@ export function Rehearsal({
               >
                 Реальный конфликт
               </button>
+              <HelpTip id="real-conflict" />
               <details className="tuning">
-                <summary>Тонкая настройка собеседника</summary>
+                <summary>
+                  Тонкая настройка собеседника <HelpTip id="tuning" />
+                </summary>
                 {(
                   [
                     ["objections", "Интенсивность возражений", ["Мягкие", "Обычные", "Настойчивые"]],
@@ -1188,7 +1199,9 @@ export function Rehearsal({
             <div className="cloud-notice">
               <Cloud size={18} />
               <div>
-                <strong>Облачная обработка текста</strong>
+                <strong>
+                  Облачная обработка текста <HelpTip id="cloud" />
+                </strong>
                 <p>
                   Последние реплики и начальная позиция этой попытки (до 14
                   сообщений), краткое резюме более ранней части, до 12 заметок

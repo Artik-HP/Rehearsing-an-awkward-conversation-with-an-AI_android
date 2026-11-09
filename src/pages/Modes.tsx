@@ -1,3 +1,4 @@
+import type { TrainingMode } from "../../shared/difficulty-controller";
 import { useState } from "react";
 import {
   Ban,
@@ -57,6 +58,8 @@ export interface StartOptions {
   difficulty?: Difficulty;
   extras?: DoctorExtras;
   mode?: "offline" | "ai";
+  /** 5.1: режим тренировки (например, адаптивный) из конструктора разговора. */
+  trainingMode?: TrainingMode;
 }
 type Tab = "partner" | "doctor" | "boss" | "finance" | "refusal" | "multi" | "custom";
 const sensitive =

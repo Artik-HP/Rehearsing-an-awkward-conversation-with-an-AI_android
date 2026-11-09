@@ -417,7 +417,7 @@ test("4.0: «Поменяться ролями» — ИИ говорит от л
     await route.fulfill({ json: { text: "Ответ 1", data: { reply: "Ответ 1", newFacts: [] }, model: "test/model", chargedCost: 0 } });
   });
   await startAI(page);
-  await page.getByLabel(/Поменяться ролями/).check();
+  await page.getByRole("checkbox", { name: /Поменяться ролями/ }).check();
   await expect(page.getByText("Извини, но я не смогу тебе помочь с этим.", { exact: true })).toBeVisible();
   await send(page, "Серьёзно? Я же тебе столько раз помогал.");
   await expect(page.getByText("Ответ 1", { exact: true })).toBeVisible();

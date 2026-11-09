@@ -20,6 +20,7 @@ import { ai, secrets } from "../lib/ai";
 import { isAndroid } from "../lib/native";
 import type { Preferences, RetentionDays } from "../lib/preferences";
 import { retentionOptions } from "../lib/preferences";
+import { HelpTip } from "../components/HelpTip";
 import { clearDiagnostics, readDiagnostics, summarize } from "../lib/diagnostics";
 
 /** 5.0 §19: локальная техническая диагностика без текста разговоров. */
@@ -542,7 +543,9 @@ export function Settings({
           </p>
           <section className="settings-group">
             <label>
-              Хранить историю тренировок
+              <span className="label-row">
+                Хранить историю тренировок <HelpTip id="retention" />
+              </span>
               <select
                 aria-label="Хранить историю тренировок"
                 value={prefs.retentionDays}
