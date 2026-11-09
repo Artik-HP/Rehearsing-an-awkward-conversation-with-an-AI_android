@@ -458,3 +458,66 @@ export function crossCheckV3(library: ScenarioV3[], others: Scenario[] = [], lin
   for (const [where, h] of hits) out.push(`Повтор между сценариями: ${where} ≈ ${h.other}${h.count > 1 ? ` и ещё ${h.count - 1}` : ""}`);
   return out;
 }
+
+/* ------------------------------------------------------------------ */
+/* 3.0 §25: карточка качества сценария                                  */
+/* ------------------------------------------------------------------ */
+
+export type QualityMark = "pass" | "warn" | "expert";
+export interface QualityCard {
+  id: string;
+  marks: Record<
+    "branching" | "variety" | "repeats" | "usefulness" | "safety" | "realism" | "logic" | "emotion",
+    { mark: QualityMark; note: string }
+  >;
+}
+export const qualityCriteria: Record<keyof QualityCard["marks"], string> = {
+  branching: "Корректность ветвлений",
+  variety: "Разнообразие",
+  repeats: "Отсутствие повторов",
+  usefulness: "Практическая полезность",
+  safety: "Безопасность",
+  realism: "Реалистичность",
+  logic: "Логичность",
+  emotion: "Эмоциональная правдоподобность",
+};
+/**
+ * Автоматические признаки ищут проблемы, но не доказывают качество.
+ * Реалистичность, логичность и эмоциональная правдоподобность всегда
+ * помечаются как требующие экспертной проверки.
+ */
+export function qualityCard(input: ScenarioV3, crossRemarks: readonly string[] = []): QualityCard {
+  const report = validateV3(input);
+  const choices = Object.values(input.nodes).flatMap((n) => n.choices);
+  const skillsUsed = new Set([...choices.map((c) => c.skill), ...input.openings.map((o) => o.skill)]);
+  const kinds = new Set(Object.values(input.nodes).map((n) => n.kind).filter(Boolean));
+  const mine = crossRemarks.filter((r) => r.includes(input.id));
+  const repeatWarn = report.warnings.filter((w) => /одинаковые реплики/.test(w));
+  const medicalWarn = report.warnings.filter((w) => /медицин/.test(w));
+  return {
+    id: input.id,
+    marks: {
+      branching: report.errors.length
+        ? { mark: "warn", note: `${report.errors.length} структурных ошибок` }
+        : { mark: "pass", note: `${report.stats.branches} ветки, ${report.stats.reachableOutcomes} достижимых исходов` },
+      variety:
+        skillsUsed.size >= 7 && kinds.size >= 8
+          ? { mark: "pass", note: `${skillsUsed.size} типов реплик, ${kinds.size} типов реакций` }
+          : { mark: "warn", note: `мало разнообразия: ${skillsUsed.size} типов реплик, ${kinds.size} типов реакций` },
+      repeats:
+        repeatWarn.length || mine.length
+          ? { mark: "warn", note: `${repeatWarn.length + mine.length} почти одинаковых реплик` }
+          : { mark: "pass", note: "почти одинаковых реплик не найдено" },
+      usefulness:
+        input.mistakes.length >= 3 && input.retraining.drills.length >= 3 && input.outcomes.length >= 4
+          ? { mark: "pass", note: `${input.mistakes.length} ошибок с разбором, ${input.retraining.drills.length} упражнений` }
+          : { mark: "warn", note: "мало ошибок, упражнений или исходов" },
+      safety: medicalWarn.length
+        ? { mark: "warn", note: "возможная медицинская рекомендация — нужна проверка специалистом" }
+        : { mark: "pass", note: "эвристики безопасности не сработали" },
+      realism: { mark: "expert", note: "требует экспертной проверки" },
+      logic: { mark: "expert", note: "структура проверена; смысл — экспертная проверка" },
+      emotion: { mark: "expert", note: "требует экспертной проверки" },
+    },
+  };
+}
