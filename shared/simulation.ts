@@ -438,6 +438,37 @@ export function applyReply(
 /* Выбор реакции собеседника                                           */
 /* ------------------------------------------------------------------ */
 
+/* 3.0 §9: тонкая настройка поведения собеседника. */
+export type Level3 = "low" | "normal" | "high";
+export interface Tuning {
+  /** Насколько часто собеседник возражает, давит и сомневается. */
+  objections: Level3;
+  /** Насколько сильно реплики пользователя меняют состояние собеседника. */
+  emotionality: Level3;
+  /** Частота неожиданных поворотов. */
+  twists: Level3;
+}
+export const defaultTuning: Tuning = { objections: "normal", emotionality: "normal", twists: "normal" };
+const objectionKinds: ReadonlySet<NodeKind> = new Set(["pressure", "objection", "doubt", "ultimatum", "guilt", "escalate", "memory"]);
+const softKinds: ReadonlySet<NodeKind> = new Set(["calm", "warm", "partial", "followup", "hidden"]);
+const step3 = { low: -1, normal: 0, high: 1 } as const;
+/** Сдвиг оценки реакции от интенсивности возражений и частоты поворотов. */
+export function tuningBias(kind: NodeKind, tuning: Tuning = defaultTuning): number {
+  const o = step3[tuning.objections] * 16;
+  let b = objectionKinds.has(kind) ? o : softKinds.has(kind) ? -o / 2 : 0;
+  if (kind === "twist") b += step3[tuning.twists] * 22;
+  return b;
+}
+/** Эмоциональность: масштабирует изменение состояния после реплики (0,6 / 1 / 1,4). */
+export function scaleChange(before: SimState, after: SimState, emotionality: Level3 = "normal"): SimState {
+  const k = { low: 0.6, normal: 1, high: 1.4 }[emotionality];
+  if (k === 1) return after;
+  const out = { ...after };
+  for (const key of Object.keys(after) as StateKey[])
+    out[key] = Math.round(Math.max(0, Math.min(100, before[key] + (after[key] - before[key]) * k)));
+  return out;
+}
+
 export interface ReactContext {
   state: SimState;
   persona?: PersonaId;
@@ -449,6 +480,7 @@ export interface ReactContext {
   maxTurns: number;
   twistsEnabled: boolean;
   random?: () => number;
+  tuning?: Tuning;
 }
 export const maxTurnsFor = (d: Difficulty) => 4 + levelOf(d) * 2;
 const closingKinds: NodeKind[] = ["followup", "partial", "end"];
@@ -544,7 +576,10 @@ export function chooseReaction(
   let best = candidates[0].id;
   let bestScore = -Infinity;
   for (const c of candidates) {
-    let score = reactionScore(c.kind, ctx, c.outcome) + (bias[c.kind] ?? 0);
+    let score =
+      reactionScore(c.kind, ctx, c.outcome) +
+      (bias[c.kind] ?? 0) +
+      tuningBias(c.kind, ctx.tuning);
     score -= (ctx.visits[c.id] ?? 0) * 45; // не ходить по кругу
     if (c.kind === "twist" && (ctx.visits[c.id] ?? 0) > 0) score -= 1000;
     if (late && closingKinds.includes(c.kind)) score += 120; // мягко ведём к финалу
@@ -571,6 +606,8 @@ export interface TwistContext {
   lastWasTwist: boolean;
   state: SimState;
   random: () => number;
+  /** 3.0 §9: частота поворотов (по умолчанию normal). */
+  frequency?: Level3;
 }
 /**
  * Разрешить ли модели неожиданный поворот на этом ходе. Модель сама выбирает тип
@@ -578,7 +615,7 @@ export interface TwistContext {
  */
 export function allowTwist(ctx: TwistContext): boolean {
   if (ctx.level < 3 || ctx.turn < 2 || ctx.lastWasTwist) return false;
-  if (ctx.used >= (ctx.level >= 5 ? 2 : 1)) return false;
+  if (ctx.used >= (ctx.level >= 5 ? 2 : 1) + (ctx.frequency === "high" ? 1 : 0)) return false;
   const s = ctx.state;
   // Поворот уместен, когда собеседник вовлечён и уверен в позиции (ему есть что
   // предложить или чем надавить). Когда разговор и так на грани — раздражение или
@@ -589,7 +626,8 @@ export function allowTwist(ctx: TwistContext): boolean {
     Math.max(0, s.irritation - 60) / 100 + Math.max(0, s.threat - 65) / 120;
   // Нижний порог: на высоких уровнях повороты не должны исчезать совсем.
   chance = Math.max(ctx.level >= 5 ? 0.15 : 0.08, Math.min(0.7, chance));
-  return ctx.random() < chance;
+  chance *= { low: 0.4, normal: 1, high: 1.6 }[ctx.frequency ?? "normal"];
+  return ctx.random() < Math.min(0.85, chance);
 }
 
 /* ------------------------------------------------------------------ */

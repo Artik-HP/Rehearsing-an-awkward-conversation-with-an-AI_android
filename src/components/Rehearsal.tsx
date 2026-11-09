@@ -19,6 +19,7 @@ import {
 } from "lucide-react";
 import { levelOf, personaIds } from "../../shared/types";
 import { V3Context, V3Debrief } from "./ScenarioV3Panels";
+import type { Level3, Tuning } from "../../shared/simulation";
 import type {
   Branch,
   Choice,
@@ -29,6 +30,7 @@ import type {
   SimState,
 } from "../../shared/types";
 import {
+  defaultTuning,
   allowTwist,
   applyDelta,
   initialState,
@@ -217,6 +219,7 @@ export function Rehearsal({
       : restoreMemory(resume ?? [], scenario.memory).records,
   );
   const [length, setLength] = useState<ConversationLength>("open");
+  const [tuning, setTuning] = useState<Tuning>(defaultTuning);
   const [rememberScenario, setRememberScenario] = useState(false);
   const [timelines, setTimelines] = useState<Timeline[]>(
     initialAttempt?.branches ?? [],
@@ -513,6 +516,7 @@ export function Rehearsal({
           persona,
           twists: twists && profile.twists,
           maxTurns: profile.maxTurns,
+          tuning,
         },
       );
       const next: Message[] = [
@@ -574,6 +578,7 @@ export function Rehearsal({
         lastWasTwist: !!messages.at(-1)?.twist,
         state: currentState,
         random: Math.random,
+        frequency: tuning.twists,
       });
     try {
       const result = await ai.send(
@@ -604,6 +609,7 @@ export function Rehearsal({
             twistAllowed,
             turn,
             length,
+            tuning,
             ...(length === "open"
               ? {}
               : { maxTurns: conversationLengthInfo[length].userTurns }),
@@ -1056,6 +1062,37 @@ export function Rehearsal({
                 />
                 Пауза 4 секунды перед каждым ответом
               </label>
+              <details className="tuning">
+                <summary>Тонкая настройка собеседника</summary>
+                {(
+                  [
+                    ["objections", "Интенсивность возражений", ["Мягкие", "Обычные", "Настойчивые"]],
+                    ["emotionality", "Эмоциональность собеседника", ["Сдержанный", "Обычная", "Яркая"]],
+                    ["twists", "Неожиданные повороты", ["Редко", "Обычно", "Часто"]],
+                  ] as const
+                ).map(([key, label, names]) => (
+                  <label key={key}>
+                    {label}
+                    <select
+                      aria-label={label}
+                      value={tuning[key]}
+                      onChange={(e) =>
+                        setTuning((t) => ({ ...t, [key]: e.target.value as Level3 }))
+                      }
+                    >
+                      {(["low", "normal", "high"] as const).map((v, i) => (
+                        <option key={v} value={v}>
+                          {names[i]}
+                        </option>
+                      ))}
+                    </select>
+                  </label>
+                ))}
+                <small>
+                  Влияет на выбор реакций и силу изменения состояния собеседника.
+                  Даже при мягких возражениях собеседник не обязан соглашаться.
+                </small>
+              </details>
             </div>
           )}
           {mode === "ai" && !finished && (

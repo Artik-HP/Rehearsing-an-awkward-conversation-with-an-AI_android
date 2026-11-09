@@ -121,6 +121,12 @@ export function systemPrompt(input: AIRequest): string {
           : "",
         `Сложность ${levelText[input.difficulty]}.`,
         lengthRule(ctx),
+        ctx.tuning && (ctx.tuning.objections !== "normal" || ctx.tuning.emotionality !== "normal")
+          ? [
+              ctx.tuning.objections === "high" ? "Возражай чаще и настойчивее, проверяй аргументы пользователя; не соглашайся без причины." : ctx.tuning.objections === "low" ? "Возражай мягко и реже, но не соглашайся автоматически." : "",
+              ctx.tuning.emotionality === "high" ? "Реагируй эмоционально заметно: обида, раздражение или радость видны в тоне." : ctx.tuning.emotionality === "low" ? "Реагируй сдержанно, эмоции проявляй слабо." : "",
+            ].filter(Boolean).join(" ")
+          : "",
         ctx.twistAllowed
           ? `Можно (не обязательно) ввести один неожиданный, но логичный поворот одного из типов: ${twistTypes.join(", ")}. Он должен следовать из контекста и памяти, а не быть случайным; укажи twist.type и короткую причину.`
           : "Не вводи неожиданных поворотов: twist = null.",

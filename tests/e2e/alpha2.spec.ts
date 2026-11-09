@@ -186,6 +186,8 @@ test('preparation is accessible in both themes and a private draft cannot be sav
  await expect(page.getByRole('button',{name:'Сохранить первую фразу',exact:true})).toBeDisabled();
  for(const theme of ['light','dark']){
   await page.evaluate(theme=>document.documentElement.dataset.theme=theme,theme);
+  // Фон кнопок меняется с переходом 0,18 с: проверяем контраст после окончания анимаций, а не посреди неё.
+  await page.evaluate(()=>Promise.all(document.getAnimations().map(animation=>animation.finished)));
   const result=await new AxeBuilder({page}).include('.preparation-modal').withTags(['wcag2a','wcag2aa','wcag21aa']).analyze();
   expect(result.violations.filter(item=>item.impact==='serious'||item.impact==='critical').map(item=>({id:item.id,nodes:item.nodes.map(node=>node.target)}))).toEqual([]);
   expect(await page.evaluate(()=>document.documentElement.scrollWidth>innerWidth)).toBe(false);

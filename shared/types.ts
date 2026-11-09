@@ -356,6 +356,15 @@ export const aiContextSchema = z
     summary: z.string().max(1500).optional(),
     /** Желаемая длина разговора; open — без лимита по числу реплик. */
     length: z.enum(["short", "normal", "deep", "long", "open"]).optional(),
+    /** 3.0 §9: тонкая настройка поведения собеседника. */
+    tuning: z
+      .object({
+        objections: z.enum(["low", "normal", "high"]),
+        emotionality: z.enum(["low", "normal", "high"]),
+        twists: z.enum(["low", "normal", "high"]),
+      })
+      .strict()
+      .optional(),
     setup: z
       .record(z.string().max(40), z.string().max(600))
       .refine((v) => Object.keys(v).length <= 14, "Слишком много полей")

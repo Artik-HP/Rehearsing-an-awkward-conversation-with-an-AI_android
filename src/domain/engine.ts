@@ -31,8 +31,9 @@ import {
   classifyReply,
   initialState,
   maxTurnsFor,
+  scaleChange,
 } from "../../shared/simulation";
-import type { Classification } from "../../shared/simulation";
+import type { Classification, Tuning } from "../../shared/simulation";
 
 export { analyze } from "./analysis";
 
@@ -108,6 +109,8 @@ export interface EngineOptions {
   twists: boolean;
   random?: () => number;
   maxTurns?: number;
+  /** 3.0 §9: интенсивность возражений, эмоциональность, частота поворотов. */
+  tuning?: Tuning;
 }
 export interface StepResult extends EngineState {
   skill: Skill;
@@ -160,9 +163,10 @@ export function step(
   const classification = input.choice ? undefined : classifyReply(input.text);
   const choice = input.choice ?? matchChoice(node, classification!);
   const skill: Skill = input.choice?.skill ?? classification!.primary;
-  const sim = classification
+  const raw = classification
     ? applyReply(state.sim, classification, persona, options.difficulty)
     : applySkill(state.sim, skill, persona, options.difficulty);
+  const sim = scaleChange(state.sim, raw, options.tuning?.emotionality);
   const turn = state.turn + 1;
   let target: string;
   if (!choice) target = freeReplyTarget(state.nodeId);
@@ -199,6 +203,7 @@ export function step(
         maxTurns: options.maxTurns ?? maxTurnsFor(options.difficulty),
         twistsEnabled: options.twists,
         random: options.random,
+        tuning: options.tuning,
       });
   } else {
     resolved = target;
