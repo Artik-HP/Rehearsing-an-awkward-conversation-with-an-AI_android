@@ -451,3 +451,22 @@ test("5.0: в приватном режиме черновик не сохран
   await page.getByRole("button", { name: "Отправить реплику", exact: true }).click();
   expect(await page.evaluate(() => localStorage.getItem("rehearsal-draft"))).toBeNull();
 });
+
+test("5.0: разговор с несколькими участниками — отвечает тот, к кому обратились", async ({ page }) => {
+  const payloads: any[] = [];
+  await page.route("**/api/ai", async (route) => {
+    payloads.push(route.request().postDataJSON());
+    await route.fulfill({ json: { text: "Я думаю, надо обсудить.", data: { reply: "Я думаю, надо обсудить.", newFacts: [] }, model: "test/model", chargedCost: 0 } });
+  });
+  await page.goto("/#modes");
+  await page.getByRole("tab", { name: /Несколько участников/ }).click();
+  await page.getByLabel("Ситуация").fill("Родители хотят, чтобы все праздники мы проводили у них.");
+  await page.getByLabel("Чего вы хотите добиться").fill("Договориться чередовать праздники");
+  await page.getByRole("button", { name: "Начать репетицию", exact: true }).click();
+  await page.getByLabel("Согласен отправлять текст этой репетиции", { exact: true }).check();
+  await send(page, "Папа, а ты что думаешь?");
+  await expect(page.getByText("Я думаю, надо обсудить.", { exact: true })).toBeVisible();
+  expect(payloads[0].context.speaker).toBe("Папа");
+  expect(payloads[0].context.participants.map((p: any) => p.name)).toEqual(["Мама", "Папа"]);
+  await expect(page.locator(".speaker", { hasText: "Папа" })).toBeVisible();
+});

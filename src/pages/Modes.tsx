@@ -4,6 +4,7 @@ import {
   BriefcaseBusiness,
   Lightbulb,
   Wallet,
+  Users,
   HeartHandshake,
   Plus,
   ShieldCheck,
@@ -39,7 +40,9 @@ import {
   partnerTypes,
   specialties,
   conflictStyles,
+  multiScenario,
 } from "../domain/modes";
+import type { Participant } from "../../shared/multi-party";
 import type { BossSetup, DoctorSetup, FinanceSetup, PartnerSetup, RefusalSetup } from "../domain/modes";
 import { scenarios } from "../domain/engine";
 import { categories } from "../../shared/types";
@@ -55,7 +58,7 @@ export interface StartOptions {
   extras?: DoctorExtras;
   mode?: "offline" | "ai";
 }
-type Tab = "partner" | "doctor" | "boss" | "finance" | "refusal" | "custom";
+type Tab = "partner" | "doctor" | "boss" | "finance" | "refusal" | "multi" | "custom";
 const sensitive =
   /секс|интим|близост|измен|насили|диагноз|лечени|таблет|препарат|психиатр|депресс|вещест|алкогол|наркот|долг|кредит|беремен|болезн|суицид/i;
 
@@ -77,6 +80,7 @@ export function Modes({
     ["boss", "Начальник", BriefcaseBusiness],
     ["finance", "Деньги", Wallet],
     ["refusal", "Сказать нет", Ban],
+    ["multi", "Несколько участников", Users],
     ["custom", "Свой разговор", WandSparkles],
   ];
   return (
@@ -107,6 +111,7 @@ export function Modes({
       {tab === "boss" && <BossForm prefs={prefs} onStart={onStart} />}
       {tab === "finance" && <FinanceForm prefs={prefs} onStart={onStart} />}
       {tab === "refusal" && <RefusalForm onStart={onStart} />}
+      {tab === "multi" && <MultiForm onStart={onStart} />}
       {tab === "custom" && <CustomBuilder prefs={prefs} onStart={onStart} notify={notify} />}
     </>
   );
@@ -436,6 +441,66 @@ function FinanceForm({ prefs, onStart }: { prefs: Preferences; onStart: (s: Scen
       {field("facts", "Факты и договорённости", "Например: перевод был 12 марта, есть переписка")}
       <button className="button primary" onClick={() => onStart(financeScenario(setup), { difficulty, extras: { finance: setup } })}>
         Начать финансовый разговор
+      </button>
+    </section>
+  );
+}
+
+function MultiForm({ onStart }: { onStart: (s: Scenario, o: StartOptions) => void }) {
+  const [situation, setSituation] = useState("");
+  const [goal, setGoal] = useState("");
+  const [people, setPeople] = useState<Participant[]>([
+    { name: "Мама", role: "мать", goal: "" },
+    { name: "Папа", role: "отец", goal: "" },
+  ]);
+  const patch = (i: number, v: Partial<Participant>) =>
+    setPeople((list) => list.map((p, k) => (k === i ? { ...p, ...v } : p)));
+  const ready = people.filter((p) => p.name.trim()).length >= 2 && situation.trim().length > 5;
+  return (
+    <section className="surface mode-form">
+      <h2>Разговор с несколькими участниками</h2>
+      <p className="muted">
+        Семейный совет, совещание, приём с родственником. Отвечает тот, к кому вы обращаетесь по имени
+        или роли; иначе — по очереди. Участники знают только сказанное вслух. Нужен облачный ИИ.
+      </p>
+      <label>
+        Ситуация
+        <textarea rows={3} maxLength={1200} value={situation} onChange={(e) => setSituation(e.target.value)} placeholder="Например: родители хотят, чтобы мы все праздники проводили у них" />
+      </label>
+      <label>
+        Чего вы хотите добиться
+        <input maxLength={400} value={goal} onChange={(e) => setGoal(e.target.value)} placeholder="Например: договориться чередовать праздники" />
+      </label>
+      {people.map((p, i) => (
+        <fieldset key={i} className="participant">
+          <legend>Участник {i + 1}</legend>
+          <div className="form-grid">
+            <label>
+              Имя
+              <input maxLength={40} value={p.name} onChange={(e) => patch(i, { name: e.target.value })} />
+            </label>
+            <label>
+              Роль
+              <input maxLength={80} value={p.role} onChange={(e) => patch(i, { role: e.target.value })} />
+            </label>
+          </div>
+          <label>
+            Чего хочет этот участник
+            <input maxLength={300} value={p.goal} onChange={(e) => patch(i, { goal: e.target.value })} placeholder="Его позиция в этом разговоре" />
+          </label>
+        </fieldset>
+      ))}
+      {people.length < 3 && (
+        <button className="button subtle" onClick={() => setPeople((l) => [...l, { name: "", role: "", goal: "" }])}>
+          Добавить участника
+        </button>
+      )}
+      <button
+        className="button primary"
+        disabled={!ready}
+        onClick={() => onStart(multiScenario({ situation, goal, participants: people }), { mode: "ai" })}
+      >
+        Начать репетицию
       </button>
     </section>
   );

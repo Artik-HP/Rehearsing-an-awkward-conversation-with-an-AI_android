@@ -7,6 +7,8 @@ import seeds from "../data/seeds.json";
 import { buildScenario } from "../../shared/graph";
 import type { Seed } from "../../shared/graph";
 import type { Branch, Message, PersonaId, Scenario, Skill } from "../../shared/types";
+import { packParticipant } from "../../shared/multi-party";
+import type { Participant } from "../../shared/multi-party";
 import { analyzeConversation } from "./analysis";
 
 const seedById = (id: string) => {
@@ -72,6 +74,24 @@ export const conflictStyles = {
   "Договориться о конкретном решении": ["compromise", "summary"],
   "Выслушать и понять партнёра": ["question", "empathy"],
 } as const satisfies Record<string, readonly Skill[]>;
+/* 5.0 §5: сцена с несколькими участниками (ИИ-режим). */
+export interface MultiSetup {
+  situation: string;
+  goal: string;
+  participants: Participant[];
+}
+export function multiScenario(setup: MultiSetup): Scenario {
+  const seed = seedById("family-favor");
+  const people = setup.participants.filter((p) => p.name.trim()).slice(0, 3);
+  seed.id = "mode-multi";
+  seed.title = `Разговор: ${people.map((p) => p.name).join(", ")}`;
+  seed.role = clean(people.map((p) => `${p.name} (${p.role})`).join(", "), 120);
+  if (setup.situation.trim()) seed.context = clean(setup.situation, 1500);
+  if (setup.goal.trim()) seed.goal = clean(setup.goal);
+  const fields: Record<string, string> = { mode: "multi" };
+  people.forEach((p, i) => (fields[`p${i + 1}`] = packParticipant(p)));
+  return buildScenario(seed, { tag: "Несколько участников", setup: fields });
+}
 export function partnerScenario(setup: PartnerSetup): { scenario: Scenario; branch: Branch } {
   const seed = seedById(partnerTypes[setup.type]);
   const reaction = partnerReactions[setup.reaction] ?? partnerReactions["Не соглашается"];

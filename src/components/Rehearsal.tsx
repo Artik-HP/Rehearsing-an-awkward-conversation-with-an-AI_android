@@ -20,6 +20,7 @@ import {
 import { levelOf, personaIds } from "../../shared/types";
 import { V3Context, V3Debrief } from "./ScenarioV3Panels";
 import { reverseRoles } from "../../shared/role-reversal";
+import { nextSpeaker, unpackParticipants } from "../../shared/multi-party";
 import { clearDraft, saveDraft, shouldSaveDraft } from "../lib/draft";
 import { errorCode, recordDiagnostic } from "../lib/diagnostics";
 import type { Level3, Tuning } from "../../shared/simulation";
@@ -177,6 +178,7 @@ export function Rehearsal({
   const [twists, setTwists] = useState(profile.twists && prefs.twists);
   const [breathe, setBreathe] = useState(prefs.pauseBeforeReply);
   const [pauseLeft, setPauseLeft] = useState(0);
+  const participants = unpackParticipants(scenario.setup);
   const opening = (sim: SimState): Message[] =>
     isV2(scenario)
       ? [
@@ -185,6 +187,7 @@ export function Rehearsal({
             content: scenario.nodes[scenario.start].text,
             nodeId: scenario.start,
             state: sim,
+            ...(participants.length ? { speaker: participants[0].name } : {}),
           },
         ]
       : [];
@@ -592,6 +595,10 @@ export function Rehearsal({
     setBusy(true);
     request.current = new AbortController();
     const startedAt = performance.now();
+    // 5.0 §5: в многоперсонажной сцене очерёдность определяет код.
+    const speaker = participants.length
+      ? nextSpeaker(participants, trimmed, [...messages].reverse().find((m) => m.speaker)?.speaker)
+      : undefined;
     const level = levelOf(difficulty);
     const turn = userTurns + 1;
     const twistAllowed =
@@ -640,6 +647,7 @@ export function Rehearsal({
             turn,
             length,
             tuning,
+            ...(speaker ? { participants, speaker: speaker.name } : {}),
             ...(length === "open"
               ? {}
               : { maxTurns: conversationLengthInfo[length].userTurns }),
@@ -683,6 +691,7 @@ export function Rehearsal({
           role: "assistant",
           content: result.text,
           state: sim,
+          ...(speaker ? { speaker: speaker.name } : {}),
           memorySnapshot: {
             facts: nextMemory,
             twistCount: nextTwistCount,
@@ -1255,6 +1264,9 @@ export function Rehearsal({
                     <span className="twist-badge">
                       <Zap size={12} /> {message.twist}
                     </span>
+                  )}
+                  {message.speaker && (
+                    <strong className="speaker">{message.speaker}</strong>
                   )}
                   <span>{message.content}</span>
                   {message.role === "user" && message.skill && hints && (

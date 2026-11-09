@@ -68,6 +68,8 @@ export const messageSchema = z
 export type Message = z.infer<typeof messageSchema> & {
   /** Local branch snapshot: never sent as a user/assistant message to the provider. */
   memorySnapshot?: { facts: string[]; twistCount: number; records?: MemoryRecord[] };
+  /** 5.0 §5: имя участника, сказавшего реплику (многоперсонажная сцена). */
+  speaker?: string;
   nodeId?: string;
   /** Состояние симуляции после этой реплики (только локально). */
   state?: SimState;
@@ -372,6 +374,12 @@ export const aiContextSchema = z
     summary: z.string().max(1500).optional(),
     /** Желаемая длина разговора; open — без лимита по числу реплик. */
     length: z.enum(["short", "normal", "deep", "long", "open"]).optional(),
+    /** 5.0 §5: участники многоперсонажной сцены и говорящий на этом ходу. */
+    participants: z
+      .array(z.object({ name: z.string().min(1).max(40), role: z.string().max(80), goal: z.string().max(300) }).strict())
+      .max(3)
+      .optional(),
+    speaker: z.string().max(40).optional(),
     /** 3.0 §9: тонкая настройка поведения собеседника. */
     tuning: z
       .object({

@@ -93,6 +93,9 @@ export function systemPrompt(input: AIRequest): string {
     ctx.hiddenInterests?.length
       ? `<data name="hidden-interests">${ctx.hiddenInterests.map((h) => asData(h, 300)).join(" | ")}</data>`
       : "",
+    ctx.participants?.length
+      ? `<data name="participants">${ctx.participants.map((p) => `• ${asData(p.name, 40)} — ${asData(p.role, 80)}; цель: ${asData(p.goal, 300)}`).join("\n")}</data>`
+      : "",
     ctx.summary ? `<data name="summary">${asData(ctx.summary, 1500)}</data>` : "",
     ctx.memory?.length
       ? `<data name="memory">${ctx.memory.map((m) => `• ${asData(m, 300)}`).join("\n")}</data>`
@@ -121,6 +124,9 @@ export function systemPrompt(input: AIRequest): string {
           : "",
         `Сложность ${levelText[input.difficulty]}.`,
         lengthRule(ctx),
+        ctx.participants?.length && ctx.speaker
+          ? `В сцене несколько участников (блок participants). На этом ходу говорит только «${ctx.speaker.replace(/[«»]/g, "")}»: отвечай от его лица, без имени в начале реплики, с его целью и манерой. Участники знают только то, что сказано вслух, и не знают чужих мыслей; иногда могут поддержать пользователя или друг друга. В newFacts начинай пункт с имени участника.`
+          : "",
         ctx.tuning && (ctx.tuning.objections !== "normal" || ctx.tuning.emotionality !== "normal")
           ? [
               ctx.tuning.objections === "high" ? "Возражай чаще и настойчивее, проверяй аргументы пользователя; не соглашайся без причины." : ctx.tuning.objections === "low" ? "Возражай мягко и реже, но не соглашайся автоматически." : "",
