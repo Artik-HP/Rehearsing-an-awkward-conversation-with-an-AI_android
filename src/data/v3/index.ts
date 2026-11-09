@@ -5,6 +5,7 @@ import { finCollectorCall } from "./fin-collector-call";
 import { finFriendOwes } from "./fin-friend-owes";
 import { finSiblingLoan } from "./fin-sibling-loan";
 import { financeNextFour } from "./fin-next-four";
+import { partnerBatch2 } from "./partner-batch2";
 import { partnerBigPurchase } from "./partner-big-purchase";
 import { partnerChores } from "./partner-chores";
 import { partnerForgotBirthday } from "./partner-forgot-birthday";
@@ -38,4 +39,5 @@ export const v3Library: ScenarioV3[] = [
   partnerPublicJokes,
   partnerPuppy,
   partnerSuggestSpecialist,
+  ...partnerBatch2,
 ];
