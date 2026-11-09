@@ -113,6 +113,15 @@ export const scenarioV3Schema = z
       )
       .min(3)
       .max(8),
+    /** 4.0 §2: основной конфликт, условия завершения и критерии оценки (необязательно). */
+    core: z
+      .object({
+        conflict: line(400),
+        endConditions: z.array(line(200)).min(1).max(5),
+        criteria: z.array(line(200)).min(2).max(5),
+      })
+      .strict()
+      .optional(),
     retraining: z.object({
       focus: line(300),
       /** Трудные моменты, с которых можно начать повтор. */

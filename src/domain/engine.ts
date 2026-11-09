@@ -32,6 +32,7 @@ import {
   initialState,
   maxTurnsFor,
   scaleChange,
+  emotionalInertia,
 } from "../../shared/simulation";
 import type { Classification, Tuning } from "../../shared/simulation";
 
@@ -166,7 +167,13 @@ export function step(
   const raw = classification
     ? applyReply(state.sim, classification, persona, options.difficulty)
     : applySkill(state.sim, skill, persona, options.difficulty);
-  const sim = scaleChange(state.sim, raw, options.tuning?.emotionality);
+  const sim = emotionalInertia(
+    state.sim,
+    scaleChange(state.sim, raw, options.tuning?.emotionality),
+    skill,
+    options.difficulty,
+    options.random,
+  );
   const turn = state.turn + 1;
   let target: string;
   if (!choice) target = freeReplyTarget(state.nodeId);

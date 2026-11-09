@@ -332,6 +332,7 @@ test("ScenarioV3: предыстория, разбор типичных ошиб
     .getByRole("button", { name: "Завершить и посмотреть разбор" })
     .click();
   await expect(page.getByText("Типичные ошибки в такой ситуации")).toBeVisible();
+  await expect(page.getByText("По каким признакам оценить свой разговор")).toBeVisible();
   await expect(page.getByText("Что было скрыто у собеседника")).toBeVisible();
   await page
     .getByRole("button", { name: /Повторить с момента: Я вообще-то работаю ради нас/ })

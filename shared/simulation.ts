@@ -604,6 +604,26 @@ export function scaleChange(before: SimState, after: SimState, emotionality: Lev
   return out;
 }
 
+/**
+ * 4.0 §6: эмоциональная инерция. Если собеседник уже сильно раздражён,
+ * спокойная реплика не всегда снимает напряжение: с вероятностью, растущей
+ * с уровнем, раздражение снижается лишь на треть от обычного.
+ */
+const soothing: ReadonlySet<Skill> = new Set(["empathy", "clear", "pause", "apology", "question", "summary"]);
+export function emotionalInertia(
+  before: SimState,
+  after: SimState,
+  skill: Skill,
+  difficulty: Difficulty,
+  random: () => number = Math.random,
+): SimState {
+  if (!soothing.has(skill) || before.irritation < 60 || after.irritation >= before.irritation) return after;
+  const chance = 0.15 + levelOf(difficulty) * 0.08;
+  if (random() >= chance) return after;
+  const drop = before.irritation - after.irritation;
+  return { ...after, irritation: Math.round(before.irritation - drop / 3) };
+}
+
 export interface ReactContext {
   state: SimState;
   persona?: PersonaId;

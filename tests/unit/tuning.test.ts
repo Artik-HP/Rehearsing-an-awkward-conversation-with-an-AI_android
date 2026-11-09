@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { allowTwist, chooseReaction, initialState, scaleChange, tuningBias } from "../../shared/simulation";
+import { allowTwist, chooseReaction, emotionalInertia, initialState, scaleChange, tuningBias } from "../../shared/simulation";
 import type { Tuning } from "../../shared/simulation";
 
 const rng = (seed: number) => () => {
@@ -45,5 +45,27 @@ describe("3.0 §9: тонкая настройка", () => {
     };
     expect(run("high")).toBeGreaterThan(run("low") * 2);
     expect(allowTwist({ level: 2, turn: 3, used: 0, lastWasTwist: false, state: initialState(), random: () => 0, frequency: "high" })).toBe(false);
+  });
+});
+
+describe("4.0 §6: эмоциональная инерция", () => {
+  const before = { ...initialState(), irritation: 80 };
+  const after = { ...before, irritation: 50 };
+  it("сильно раздражённый собеседник иногда успокаивается лишь частично", () => {
+    expect(emotionalInertia(before, after, "empathy", "hard", () => 0).irritation).toBe(70);
+    expect(emotionalInertia(before, after, "empathy", "hard", () => 0.99)).toEqual(after);
+  });
+  it("не действует, если раздражение невысокое или реплика не успокаивающая", () => {
+    const calm = { ...initialState(), irritation: 30 };
+    expect(emotionalInertia(calm, { ...calm, irritation: 10 }, "empathy", "hard", () => 0).irritation).toBe(10);
+    expect(emotionalInertia(before, after, "harsh", "hard", () => 0)).toEqual(after);
+  });
+  it("на высоких уровнях инерция срабатывает чаще", () => {
+    const rate = (d: "easy" | "extreme") => {
+      let n = 0;
+      for (let i = 0; i < 1000; i++) if (emotionalInertia(before, after, "empathy", d, () => (i + 0.5) / 1000).irritation !== 50) n++;
+      return n;
+    };
+    expect(rate("extreme")).toBeGreaterThan(rate("easy"));
   });
 });

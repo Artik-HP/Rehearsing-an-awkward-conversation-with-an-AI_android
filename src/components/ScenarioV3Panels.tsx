@@ -33,6 +33,11 @@ export function V3Context({ scenario }: { scenario: Scenario }) {
           <p>{x.roles.counterpart.goal}</p>
         </div>
       </div>
+      {x.core && (
+        <p>
+          <strong>Основной конфликт:</strong> {x.core.conflict}
+        </p>
+      )}
       <p className="muted">
         <strong>Что вы, вероятно, чувствуете:</strong> {x.emotionalContext.user}{" "}
         <strong>Что на кону:</strong> {x.emotionalContext.stakes}
@@ -65,6 +70,19 @@ export function V3Debrief({
           <span className="section-label">Исход: {ending.title}</span>
           <p>{ending.meaning}</p>
           <p className="muted">Следующий шаг: {ending.nextStep}</p>
+        </div>
+      )}
+      {x.core && (
+        <div className="note">
+          <span className="section-label">По каким признакам оценить свой разговор</span>
+          <ul className="plan-list">
+            {x.core.criteria.map((c) => (
+              <li key={c}>{c}</li>
+            ))}
+          </ul>
+          <p className="muted">
+            Возможные завершения: {x.core.endConditions.join("; ")}. Любое из них — допустимый исход.
+          </p>
         </div>
       )}
       <details className="note">
