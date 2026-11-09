@@ -321,3 +321,25 @@ describe("региональное ограничение провайдера",
     expect(JSON.stringify(res.body)).not.toContain("Country");
   });
 });
+describe("лимит расходов на ключе OpenRouter (7.0.1)", () => {
+  it("говорит о лимите и времени сброса, а не о «настройках конфиденциальности»", async () => {
+    const fetcher = mockFetch(() =>
+      Response.json(
+        {
+          error: {
+            code: 403,
+            message: "Budget limit exceeded (daily limit). Contact your org admin. $2.04 of $2.00 used",
+            metadata: { limit_source: "openrouter_guardrail_budget", limit_usd: 2, resets_at: "2026-11-10T00:00:00.000Z" },
+          },
+        },
+        { status: 403 },
+      ),
+    );
+    const res = await request(createApp({ apiKey: "key", fetcher })).post("/api/ai").send(body);
+    expect(res.status).toBe(403);
+    expect(res.body.error).toContain("Достигнут лимит расходов");
+    expect(res.body.error).toMatch(/обновится \d+ ноября/);
+    expect(res.body.error).not.toContain("конфиденциальности");
+    expect(JSON.stringify(res.body)).not.toContain("org admin");
+  });
+});

@@ -94,6 +94,8 @@ import {
   formatMemory,
   retrieveMemory,
   syncRecords,
+  sceneSituation,
+  recallQuotes,
 } from "../../shared/long-memory";
 import type { ConversationLength, MemoryRecord } from "../../shared/long-memory";
 import {
@@ -161,8 +163,9 @@ export function Rehearsal({
   /** Повторная тренировка V3: начать новую попытку с трудного момента. */
   onRetrain?: (resume: Message[]) => void;
   /** 7.0 §10/§19: продолжение истории — память и номер сцены из прошлой встречи. */
-  carry?: { records: MemoryRecord[]; scene: number; days: number };
-  onNextScene?: (carry: { records: MemoryRecord[]; scene: number; days: number }) => void;
+  /** turnOffset — сколько реплик пользователя было в прошлых встречах: нумерация памяти сквозная. */
+  carry?: { records: MemoryRecord[]; scene: number; days: number; turnOffset?: number };
+  onNextScene?: (carry: { records: MemoryRecord[]; scene: number; days: number; turnOffset?: number }) => void;
 }) {
   const [id] = useState(() => crypto.randomUUID());
   const [trainingMode, setTrainingMode] = useState<TrainingMode>(
@@ -276,6 +279,8 @@ export function Rehearsal({
   const request = useRef<AbortController | null>(null);
   const node = scenario.nodes[engine.nodeId] ?? scenario.nodes[scenario.start];
   const userTurns = messages.filter((m) => m.role === "user").length;
+  /** 7.0: реплики прошлых встреч — чтобы «ход 5» второй встречи не путался с «ходом 5» первой. */
+  const turnOffset = carry?.turnOffset ?? 0;
   const mirror = useMirror(finished ? messages : []);
   const begun = userTurns > 0;
   const currentTurnRef = useRef(userTurns);
@@ -648,9 +653,7 @@ export function Rehearsal({
           style: prefs.coachStyle,
           situation: reverse
             ? reversed.situation
-            : carry
-              ? `Сцена ${carry.scene}. Прошло ${carry.days} дн. с прошлой встречи; вы уже знакомы — не начинай знакомство заново, опирайся на memory. ${scenario.context}`.slice(0, 2500)
-              : scenario.context,
+            : sceneSituation(scenario.context, carry),
           goal: reverse ? reversed.goal : scenario.goal,
           messages: cloudHistory(next),
           sessionId: id,
@@ -669,7 +672,7 @@ export function Rehearsal({
               trimmed,
             ).map(formatMemory),
             ...(next.length > 12
-              ? { summary: earlySummary(next, next.length - 12, records) }
+              ? { summary: earlySummary(next, next.length - 12, records, 1400, turnOffset), quotes: recallQuotes(next, next.length - 12, trimmed) }
               : {}),
             state: currentState,
             twistAllowed,
@@ -703,7 +706,7 @@ export function Rehearsal({
         setDifficulty(adaptiveDifficulty(sim, turn, difficulty));
       const twist = data?.twist ? `Поворот: ${data.twist.reason}` : undefined;
       if (twist) setTwistCount((n) => n + 1);
-      const nextRecords = addMemory(records, data?.newFacts ?? [], turn);
+      const nextRecords = addMemory(records, data?.newFacts ?? [], turn + turnOffset);
       setRecords(nextRecords);
       const nextMemory = normalizeMemory(
         [...memory, ...(data?.newFacts ?? [])],
@@ -1336,7 +1339,8 @@ export function Rehearsal({
                                 className="text-button"
                                 onClick={() => {
                                   let seen = 0;
-                                  const i = messages.findIndex((m) => m.role === "user" && ++seen === r.turn);
+                                  // Записи прошлых встреч (r.turn ≤ turnOffset) в этом разговоре не найдутся — прокрутки нет.
+                                  const i = messages.findIndex((m) => m.role === "user" && ++seen === r.turn - turnOffset);
                                   if (i >= 0) document.getElementById(`msg-${i}`)?.scrollIntoView({ block: "center" });
                                 }}
                               >
@@ -1892,7 +1896,7 @@ export function Rehearsal({
                       <option value={7}>неделю</option>
                     </select>
                   </label>
-                  <button className="button subtle" onClick={() => onNextScene({ records, scene: (carry?.scene ?? 1) + 1, days: nextDays })}>
+                  <button className="button subtle" onClick={() => onNextScene({ records, scene: (carry?.scene ?? 1) + 1, days: nextDays, turnOffset: turnOffset + userTurns })}>
                     Продолжить историю: следующая встреча
                   </button>
                   <small>Память о прошлой встрече перейдёт в новую сцену: собеседник не начнёт знакомство заново.</small>

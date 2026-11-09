@@ -7,7 +7,7 @@
 import "dotenv/config";
 import { mkdir, writeFile } from "node:fs/promises";
 import { createGateway } from "../shared/gateway";
-import { addMemory, earlySummary, formatMemory, retrieveMemory } from "../shared/long-memory";
+import { addMemory, earlySummary, formatMemory, recallQuotes, retrieveMemory } from "../shared/long-memory";
 import type { MemoryRecord } from "../shared/long-memory";
 import { conversationWindow } from "../shared/conversation-memory";
 import { speechVariety } from "../shared/speech-variety";
@@ -77,7 +77,7 @@ for (let t = 1; t <= total; t++) {
       role: scenario.role,
       counterpartGoal: scenario.counterpartGoal,
       memory: retrieveMemory(records, `${text} ${messages.at(-1)?.content ?? ""}`, 12, text).map(formatMemory),
-      ...(next.length > 12 ? { summary: earlySummary(next, next.length - 12, records) } : {}),
+      ...(next.length > 12 ? { summary: earlySummary(next, next.length - 12, records), quotes: recallQuotes(next, next.length - 12, text) } : {}),
       turn: t,
       length: "open",
     },

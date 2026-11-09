@@ -64,6 +64,8 @@ const concepts: Record<string, string[]> = {
   "#деньги": ["деньг", "денег", "долг", "рубл", "плат", "цена", "стоит", "зарпл", "креди", "бюдже", "тыся"],
   "#семья": ["мама", "маме", "папа", "мать", "отец", "брат", "сестр", "семь", "родит", "бабуш", "дедуш", "ребен", "дочь"],
   "#работа": ["работ", "начал", "проек", "офис", "созво", "колле", "зарпл", "дедла"],
+  // 7.0.1: «тот неловкий момент» ↔ «задел твой стаканчик» (приёмочная история A).
+  "#случай": ["нелов", "задел", "проли", "урони", "разби", "извин", "опозд", "забыл", "случ", "стыд", "смущ", "казус", "конфуз", "облил", "облит"],
 };
 function withConcepts(s: Set<string>): Set<string> {
   const out = new Set(s);
@@ -75,45 +77,76 @@ const overlap = (a: Set<string>, b: Set<string>) => {
   for (const w of a) if (b.has(w)) n++;
   return n;
 };
-/** Основы слов, стоящих сразу после «не»/«никогда»/«нет»: «не любит» → «любит». */
-function negatedStems(text: string): Set<string> {
-  const words = norm(text).split(/[^a-zа-я0-9]+/).filter(Boolean);
-  const out = new Set<string>();
+const negWords = new Set(["не", "нет", "никогда"]);
+/** Глагол без окончания: «любит», «любила» → «люб»; «готовила» → «готов», а «готова» (не глагол) — без изменений. */
+const verbStem = (w: string) => {
+  const cut = w.replace(/(ешь|ишь|ет|ит|ут|ют|ат|ят|ла|ло|ли|л|ть|ти)$/, "");
+  if (cut === w) return w; // не глагольная форма («готова») — без изменений
+  const s = cut.replace(/[аеиоуыэюя]$/, "");
+  return s.length >= 3 ? s : w;
+};
+/** Слова записи с полярностью: после «не/нет/никогда» — отрицаемые, остальные — утверждаемые. */
+function polarity(text: string): { neg: Set<string>; pos: Set<string> } {
+  const words = norm(text.replace(/\([^)]*\)/g, " ")).split(/[^a-zа-я0-9]+/).filter(Boolean);
+  const neg = new Set<string>();
+  const pos = new Set<string>();
   words.forEach((w, i) => {
-    if ((w === "не" || w === "никогда" || w === "нет") && words[i + 1] && words[i + 1].length >= 3) out.add(words[i + 1].slice(0, 5));
+    if (negWords.has(w) || w.length < 3) return;
+    (negWords.has(words[i - 1] ?? "") ? neg : pos).add(verbStem(w));
   });
-  return out;
+  return { neg, pos };
 }
-/** Противоречат, если одно и то же утверждается в одной записи и отрицается в другой. */
+/** Устойчивые сведения, между которыми противоречие осмысленно. */
+const stableKinds: ReadonlySet<MemoryKind> = new Set(["preference", "fact", "boundary", "refusal"]);
+/** Глаголы знания и решения: «не знает» → «знает» — изменение, а не противоречие. */
+const epistemic = ["зна", "подтв", "реш", "увер", "обещ", "пон", "помн", "успе", "мож", "смож", "план", "увид", "нашл", "найд", "спойл", "тороп", "провер"];
+/** Слова о владельце записи — не предмет утверждения. */
+const ownerStems = new Set(["польз", "пользо", "собес", "партн", "девуш", "парен"]);
+/** Имена — в скобках («пользователь (Антон)») или с заглавной буквы внутри фразы («собеседник Вера») — не предмет. */
+const subject = (text: string) => stems(text.replace(/\([^)]*\)/g, " ").replace(/(\s)[А-ЯЁA-Z][а-яёa-z]+/g, " "));
+/**
+ * Противоречат, если слово отрицается в одной записи и утверждается в другой (с точностью
+ * до окончания: «не любит» ↔ «любила»), и совпадает предмет. Сравнение по 5 первым буквам
+ * давало ложные срабатывания: «готовила ужин» ↔ «не готова к ужину» (история C, 2026-11-09).
+ */
 export function contradicts(a: string, b: string): boolean {
-  const na = negatedStems(a);
-  const nb = negatedStems(b);
-  const sa = stems(a);
-  const sb = stems(b);
-  const pa = new Set([...sa].filter((w) => !na.has(w)));
-  const pb = new Set([...sb].filter((w) => !nb.has(w)));
-  const flipped = [...na].some((w) => pb.has(w) && !nb.has(w)) || [...nb].some((w) => pa.has(w) && !na.has(w));
-  return flipped && overlap(sa, sb) >= 2;
+  const A = polarity(a);
+  const B = polarity(b);
+  const flipped = [...A.neg]
+    .filter((w) => B.pos.has(w) && !B.neg.has(w))
+    .concat([...B.neg].filter((w) => A.pos.has(w) && !A.neg.has(w)))
+    .filter((w) => !epistemic.some((e) => w.startsWith(e)));
+  if (!flipped.length) return false;
+  // Кроме перевёрнутого слова должен совпасть предмет: «не любит шумные заведения» ↔ «любит шумные заведения»,
+  // но не «не пьёт алкоголь» ↔ «пьёт кофе» (история A).
+  const sa = subject(a);
+  const sb = subject(b);
+  const flippedPrefix = flipped.map((w) => w.slice(0, 4));
+  const shared = [...sa].filter((w) => sb.has(w) && !ownerStems.has(w) && !flippedPrefix.some((f) => w.startsWith(f)));
+  return shared.length >= 1;
 }
 const negated = (text: string) => /(^|[\s,.;:—-])(не|нет|никогда|ни за что|отказ\p{L}*|против)(?=[\s,.;:!?…]|$)/iu.test(norm(text));
 
 export function classifyOwner(text: string): MemoryOwner {
   const t = norm(text).trim();
   if (/^(оба|обе|мы|вместе|договорились)/.test(t)) return "both";
-  if (/^пользовател/.test(t)) return "user";
-  if (/^(собеседни|партн|она |он |девушк|врач|руковод|работодат|hr)/.test(t)) return "counterpart";
+  // «У пользователя аллергия», «для пользователя важно» — тоже о пользователе (7.0.1).
+  const lead = "^(у |для |по словам |со слов )?";
+  if (new RegExp(lead + "пользовател").test(t)) return "user";
+  if (new RegExp(lead + "(собеседни|партн|она |он |нее |него |девушк|врач|руковод|работодат|hr)").test(t)) return "counterpart";
   return "unknown";
 }
 export function classifyKind(text: string): MemoryKind {
   const t = norm(text);
   // 7.0: ограничения здоровья и питания закрепляются как граница.
   if (/аллерг|не ем|не ест|не пью|не пьет|нельзя (есть|пить)|непереносим|вегетариан/.test(t)) return "boundary";
-  if (/отказ|не хоч|не готов|не соглас|не пойд|не будет встреч|против/.test(t)) return "refusal";
+  // «не против» — согласие (приёмочная история A: «Вера не против встречи» легла как отказ).
+  if (/отказ|не хоч|не готов|не соглас|не пойд|не будет встреч|(?<!не )против/.test(t)) return "refusal";
   if (/границ|проси[а-я]* (пока |больше |сейчас )?не |прошу (пока |больше )?не |без свидан|не надо|не трогать|не звонить|не готова обсуждать/.test(t)) return "boundary";
   if (/обеща|перезвон|верн[её]т|пришл[её]т|напиш[её]т/.test(t)) return "promise";
   if (/договорил|соглас|решили|условились/.test(t)) return "agreement";
   if (/не любит|любит|нравит|предпочита|обожа|не переносит|терпеть не может/.test(t)) return "preference";
-  if (/поссорил|ссор|встретил|познаком|призна|извинил|рассказал/.test(t)) return "event";
+  if (/поссорил|ссор|встретил|познаком|призна|извинил|рассказал|задел|пролил|уронил|разбил|опоздал|неловк|случайно|подарил|поцелов/.test(t)) return "event";
   return "fact";
 }
 
@@ -149,6 +182,9 @@ export function addMemory(records: readonly MemoryRecord[], candidates: readonly
     const record: MemoryRecord = { id: `m${turn}-${out.length}`, kind, owner, content, turn, status: isAssumption(content) ? "assumption" : "active" };
     for (const old of out) {
       if (old.owner !== owner && old.owner !== "unknown" && owner !== "unknown") continue;
+      // Обещания, договорённости и события меняются со временем: «пока не подтвердила» → «подтвердила» —
+      // развитие, а не противоречие (история A: 18 ложных «ПРОТИВОРЕЧИЕ» на 100 реплик).
+      if (!stableKinds.has(old.kind) || !stableKinds.has(kind)) continue;
       if (contradicts(old.content, content)) {
         old.status = "disputed";
         record.status = "disputed";
@@ -170,6 +206,8 @@ export function addMemory(records: readonly MemoryRecord[], candidates: readonly
  * (отказы, границы, обещания, договорённости — свежие первыми) и затем записи,
  * близкие по теме к последним репликам. Порядок в ответе — хронологический.
  */
+/** Число цифрами или словом: «16», «шестнадцать», «в восемь». */
+const numeric = /\d|(^|[\s,.])(один|одна|два|две|три|четыр|пят|шест|сем|восем|девят|десят|одиннадцат|двенадцат|тринадцат|четырнадцат|пятнадцат|шестнадцат|семнадцат|восемнадцат|девятнадцат|двадцат|тридцат|сорок|пятьдесят)/i;
 export function retrieveMemory(
   records: readonly MemoryRecord[],
   query: string,
@@ -181,11 +219,24 @@ export function retrieveMemory(
   const u = withConcepts(stems(userText));
   const aboutUser = /(^|[\s,.!?])(я|мне|меня|мой|моя|мою|мои|у меня)(?=[\s,.!?…]|$)/iu.test(userText);
   const asksTime = /(во сколько|когда|какого числа|сколько|в какое время|до скольки)/i.test(userText);
+  // Приёмочная история A: «с учётом того, что я тебе в первый день про себя рассказал» — общих слов с
+  // «не пьёт алкоголь» нет, а 59 закреплённых записей вытеснили нужную. Такие вопросы поднимают
+  // записи о пользователе и самые ранние записи независимо от совпадения слов.
+  const recallSelf = /(что|о ч[её]м|про что) я (тебе |вам )?(рассказ|говорил|сказал|(по)?просил|упоминал|делил)|про себя|обо мне/i.test(userText);
+  // «Помнишь, сколько ей лет?» — тоже просьба вспомнить (история D: возраст сестры не нашёлся).
+  const asksRemember = /помнишь|помните|напомни|не забыл[аи]?\b/i.test(userText);
+  const asksEarly = /в первый (день|раз)|в первую встречу|в самом начале|в начале|когда (мы )?(только )?(познакомились|начали)/i.test(userText);
+  const asksEvent = /тот (момент|случай|раз|вечер|день)|неловк|помнишь, как|что (тогда )?случилось/i.test(userText);
+  const maxTurn = records.reduce((m, r) => Math.max(m, r.turn), 0);
+  const early = Math.max(10, Math.round(maxTurn * 0.2));
   const score = (r: MemoryRecord) => {
     const s = withConcepts(stems(r.content));
     let v = overlap(s, q) + overlap(s, u);
     if (v > 0 && aboutUser && r.owner === "user") v += 1.5;
-    if (asksTime && /\d/.test(r.content)) v += 1.5;
+    if (asksTime && numeric.test(r.content)) v += 1.5;
+    if (recallSelf && r.owner === "user") v += 1;
+    if (asksEarly && r.turn <= early) v += 1;
+    if (asksEvent && r.kind === "event") v += 1;
     if (r.owner === "user") v += 0.25;
     return v;
   };
@@ -201,23 +252,45 @@ export function retrieveMemory(
   };
   const byRecent = [...records].sort((a, b) => b.turn - a.turn);
   take(byRecent.filter((r) => r.status === "disputed"), 2);
-  // Закреплённые, относящиеся к теме, — в первую очередь.
   const pinnedList = byRecent.filter((r) => pinned.has(r.kind));
-  take(pinnedList.filter((r) => overlap(withConcepts(stems(r.content)), q) > 0), 4);
-  take(pinnedList, 4);
+  // Ограничения, которые обозначил сам пользователь (здоровье, просьбы «не…»), — всегда: их мало, и их нельзя нарушать.
+  take(pinnedList.filter((r) => r.kind === "boundary" && r.owner === "user"), 3);
+  // Явная просьба вспомнить прошлое ранжируется по словам самого пользователя, а не по
+  // предыдущей реплике собеседника (история A: «тот неловкий момент» проиграл обещаниям
+  // про субботу из предыдущего ответа, и собеседница выдумала эпизод).
+  if (recallSelf || asksEarly || asksEvent || asksRemember) {
+    const recallScore = (r: MemoryRecord) => {
+      let v = overlap(withConcepts(stems(r.content)), u) * 2;
+      if (asksTime && numeric.test(r.content)) v += 1;
+      if (recallSelf && r.owner === "user") v += 1;
+      if (asksEarly && r.turn <= early) v += 1;
+      if (asksEvent && r.kind === "event") v += 1;
+      return v;
+    };
+    take(byRecent.filter((r) => recallScore(r) >= 2).sort((a, b) => recallScore(b) - recallScore(a) || a.turn - b.turn), 4);
+  }
   const scored = byRecent
     .map((r) => ({ r, s: score(r) }))
     .filter((x) => x.s > 0)
     .sort((a, b) => b.s - a.s || b.r.turn - a.r.turn)
     .map((x) => x.r);
+  // Прямое совпадение со словами пользователя важнее общих закреплённых групп: иначе они
+  // занимают все 12 мест (история D: «сестре — сколько лет?» не нашло «сестра, 16 лет»).
+  take(scored.filter((r) => overlap(withConcepts(stems(r.content)), u) > 0 && score(r) >= 2), 3);
+  // Закреплённые, относящиеся к теме.
+  take(pinnedList.filter((r) => overlap(withConcepts(stems(r.content)), q) > 0), 3);
+  take(pinnedList, 2);
   take(scored.filter((r) => score(r) >= 1), limit);
   take(byRecent, limit);
   return [...chosen.values()].sort((a, b) => a.turn - b.turn);
 }
 
 /** Строка для блока memory запроса (≤300 символов). */
+/** 7.0.1: чьи это сведения — в метке, чтобы модель не присваивала себе факты пользователя (история D: «я не люблю высоту»). */
+const ownerLabels: Partial<Record<MemoryOwner, string>> = { user: "о пользователе", counterpart: "о собеседнике", both: "общее" };
 export function formatMemory(r: MemoryRecord): string {
-  const head = `[ход ${r.turn} · ${memoryKindLabels[r.kind]}${r.status === "disputed" ? " · ПРОТИВОРЕЧИЕ, уточни" : r.status === "assumption" ? " · предположение, не факт" : ""}] `;
+  const owner = ownerLabels[r.owner] ? ` · ${ownerLabels[r.owner]}` : "";
+  const head = `[ход ${r.turn} · ${memoryKindLabels[r.kind]}${owner}${r.status === "disputed" ? " · ПРОТИВОРЕЧИЕ, уточни" : r.status === "assumption" ? " · предположение, не факт" : ""}] `;
   return (head + r.content).slice(0, 300);
 }
 
@@ -226,7 +299,7 @@ export function formatMemory(r: MemoryRecord): string {
  * Без вызова модели: первая позиция пользователя, первая реплика собеседника
  * и хроника ключевых записей из этой части. Оригиналы остаются в истории.
  */
-export function earlySummary(messages: readonly Message[], windowStart: number, records: readonly MemoryRecord[], max = 1400): string | undefined {
+export function earlySummary(messages: readonly Message[], windowStart: number, records: readonly MemoryRecord[], max = 1400, turnOffset = 0): string | undefined {
   if (windowStart <= 0) return undefined;
   const early = messages.slice(0, windowStart);
   const userTurnsBefore = early.filter((m) => m.role === "user").length;
@@ -234,7 +307,8 @@ export function earlySummary(messages: readonly Message[], windowStart: number, 
   const firstUser = early.find((m) => m.role === "user")?.content ?? "";
   const firstOther = early.find((m) => m.role === "assistant")?.content ?? "";
   const keyKinds: ReadonlySet<MemoryKind> = new Set(["event", "agreement", "refusal", "promise", "boundary"]);
-  const chronicle = records.filter((r) => r.turn <= userTurnsBefore && keyKinds.has(r.kind)).slice(-8);
+  // turnOffset — реплики прошлых встреч: их ключевые события тоже часть «ранее».
+  const chronicle = records.filter((r) => r.turn <= turnOffset + userTurnsBefore && keyKinds.has(r.kind)).slice(-8);
   const parts = [
     `Ранее в разговоре (${userTurnsBefore} реплик пользователя, оригиналы сохранены локально).`,
     firstOther ? `Начало: собеседник — «${firstOther.slice(0, 160)}»` : "",
@@ -244,6 +318,41 @@ export function earlySummary(messages: readonly Message[], windowStart: number, 
   let text = parts.join(" ");
   if (text.length > max) text = text.slice(0, max - 1) + "…";
   return text;
+}
+
+/** Пользователь ссылается на прошлое разговора. */
+const refersBack = /помнишь|помню|тогда|раньше|в первый (день|раз)|в первую встречу|в самом начале|в начале|когда (мы )?(только )?(познакомились|начали)|тот (момент|случай|раз|вечер|день)|неловк|что я (тебе )?(рассказ|говорил|сказал)|про себя/i;
+/**
+ * 7.0 §4.4: исходные цитаты. Если пользователь вспоминает прошлое, к запросу
+ * добавляются 1–2 дословные реплики из части разговора вне окна — модель
+ * опирается на оригинал, а не додумывает (история A: «стопка комиксов» вместо
+ * задетого стаканчика).
+ */
+export function recallQuotes(messages: readonly Message[], windowStart: number, userText: string, max = 2): string[] {
+  if (windowStart <= 0 || !refersBack.test(userText)) return [];
+  const u = withConcepts(stems(userText));
+  let userTurn = 0;
+  const found: { i: number; s: number; line: string }[] = [];
+  messages.forEach((m, i) => {
+    if (m.role === "user") userTurn++;
+    if (i >= windowStart || !m.content.trim()) return;
+    const s = overlap(withConcepts(stems(m.content)), u);
+    if (s >= 1) found.push({ i, s, line: `[реплика ${Math.max(1, userTurn)}, ${m.role === "user" ? "пользователь" : "собеседник"}] «${m.content.slice(0, 220)}»` });
+  });
+  return found
+    .sort((a, b) => b.s - a.s || a.i - b.i)
+    .slice(0, max)
+    .sort((a, b) => a.i - b.i)
+    .map((x) => x.line);
+}
+
+/**
+ * 7.0: ситуация следующей встречи — одна формулировка для экрана репетиции
+ * и приёмочных прогонов (scripts/ai-acceptance.ts).
+ */
+export function sceneSituation(context: string, carry?: { scene: number; days: number }): string {
+  if (!carry) return context;
+  return `Сцена ${carry.scene}. Прошло ${carry.days} дн. с прошлой встречи; вы уже знакомы — не начинай знакомство заново, опирайся на memory. ${context}`.slice(0, 2500);
 }
 
 /* ------------------------------------------------------------------ */

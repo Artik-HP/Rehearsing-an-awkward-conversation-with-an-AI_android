@@ -26,10 +26,12 @@ export default defineConfig({
     },
   ],
   webServer: {
-    command: "npm run preview",
+    // Сборка перед каждым запуском: иначе vite preview отдаёт старую dist и E2E проверяет
+    // не тот код (7.0.1: тест версии поймал сборку 7.0.0). Уже запущенный сервер не переиспользуется.
+    command: "npm run build && npm run preview",
     url: "http://127.0.0.1:4173",
-    reuseExistingServer: !process.env.CI,
-    timeout: 30000,
+    reuseExistingServer: false,
+    timeout: 180000,
   },
   reporter: [
     ["list"],

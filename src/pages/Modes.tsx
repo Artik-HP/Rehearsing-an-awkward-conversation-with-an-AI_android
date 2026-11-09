@@ -62,7 +62,7 @@ export interface StartOptions {
   /** 5.1: режим тренировки (например, адаптивный) из конструктора разговора. */
   trainingMode?: TrainingMode;
   /** 7.0: продолжение истории — память прошлой сцены. */
-  carry?: { records: MemoryRecord[]; scene: number; days: number };
+  carry?: { records: MemoryRecord[]; scene: number; days: number; turnOffset?: number };
 }
 type Tab = "partner" | "doctor" | "boss" | "finance" | "refusal" | "multi" | "custom";
 const sensitive =

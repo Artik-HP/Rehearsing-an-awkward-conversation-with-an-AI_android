@@ -372,6 +372,8 @@ export const aiContextSchema = z
     maxTurns: z.number().int().min(1).max(1000).optional(),
     /** Резюме ранней части разговора, не попавшей в окно последних реплик. */
     summary: z.string().max(1500).optional(),
+    /** 7.0 §4.4: дословные реплики из ранней части разговора, когда пользователь вспоминает прошлое. */
+    quotes: shortList(3).optional(),
     /** Желаемая длина разговора; open — без лимита по числу реплик. */
     length: z.enum(["short", "normal", "deep", "long", "open"]).optional(),
     /** 5.0 §5: участники многоперсонажной сцены и говорящий на этом ходу. */
