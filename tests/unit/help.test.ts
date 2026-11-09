@@ -82,3 +82,21 @@ describe("5.1 §2: свой разговор", () => {
     for (const t of templates) expect(buildConversation({ ...form, ...t.patch } as typeof form).scenario, t.label).toBeDefined();
   });
 });
+
+import { readReply } from "../../shared/reply-reading";
+describe("5.1 §15: почему она так ответила", () => {
+  it("неопределённость даёт несколько толкований, включая вежливый отказ", () => {
+    const r = readReply("Не знаю, может быть, как-нибудь потом.");
+    expect(r.interpretations.join(" ")).toMatch(/не решил/);
+    expect(r.interpretations.join(" ")).toMatch(/вежливый отказ/);
+    expect(r.respectful.length).toBeGreaterThan(0);
+  });
+  it("прямой отказ не толкуется как «скрытое да»", () => {
+    const r = readReply("Нет, я не хочу.");
+    expect(r.signals).toContain("прямой отказ");
+    expect(r.interpretations.join(" ")).not.toMatch(/интерес сохраняется/);
+  });
+  it("без признаков — честно говорит, что смысл неясен", () => {
+    expect(readReply("Понятно.").interpretations[0]).toMatch(/Явных признаков нет/);
+  });
+});

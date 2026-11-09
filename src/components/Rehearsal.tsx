@@ -20,6 +20,7 @@ import {
 import { levelOf, personaIds } from "../../shared/types";
 import { V3Context, V3Debrief } from "./ScenarioV3Panels";
 import { HelpTip } from "./HelpTip";
+import { readReply } from "../../shared/reply-reading";
 import { reverseRoles } from "../../shared/role-reversal";
 import { nextSpeaker, unpackParticipants } from "../../shared/multi-party";
 import { clearDraft, saveDraft, shouldSaveDraft } from "../lib/draft";
@@ -232,6 +233,8 @@ export function Rehearsal({
   const [tuning, setTuning] = useState<Tuning>(defaultTuning);
   /** 4.0 §11: ИИ играет пользователя, пользователь — собеседника. */
   const [reverse, setReverse] = useState(false);
+  /** 5.1 §15: индекс реплики собеседника, которую разбирают. */
+  const [reading, setReading] = useState<number | null>(null);
   const reversed = useMemo(() => reverseRoles(scenario), [scenario]);
   const [rememberScenario, setRememberScenario] = useState(false);
   const [timelines, setTimelines] = useState<Timeline[]>(
@@ -1308,6 +1311,42 @@ export function Rehearsal({
                           <RefreshCw size={13} />
                         </button>
                       )}
+                    </div>
+                  )}
+                  {message.role === "assistant" && index > 0 && (
+                    <div className="message-actions">
+                      <button
+                        aria-label={`Разобрать ответ ${index + 1}`}
+                        title="Почему собеседник так ответил?"
+                        onClick={() => setReading(reading === index ? null : index)}
+                      >
+                        ?
+                      </button>
+                    </div>
+                  )}
+                  {reading === index && (
+                    <div className="reply-reading" role="note">
+                      {(() => {
+                        const r = readReply(message.content);
+                        return (
+                          <>
+                            {r.signals.length > 0 && <small>Признаки в тексте: {r.signals.join(", ")}.</small>}
+                            <strong>Возможные толкования</strong>
+                            <ul>
+                              {r.interpretations.map((x) => (
+                                <li key={x}>{x}</li>
+                              ))}
+                            </ul>
+                            <strong>Уважительные варианты ответа</strong>
+                            <ul>
+                              {r.respectful.map((x) => (
+                                <li key={x}>{x}</li>
+                              ))}
+                            </ul>
+                            <small>Это предположения по тексту виртуального собеседника. Мысли реального человека так не прочитать.</small>
+                          </>
+                        );
+                      })()}
                     </div>
                   )}
                   {message.role === "assistant" && support.tts && (
