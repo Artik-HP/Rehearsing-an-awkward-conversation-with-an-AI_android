@@ -19,6 +19,7 @@ import {
 } from "lucide-react";
 import { levelOf, personaIds } from "../../shared/types";
 import { V3Context, V3Debrief } from "./ScenarioV3Panels";
+import { reverseRoles } from "../../shared/role-reversal";
 import type { Level3, Tuning } from "../../shared/simulation";
 import type {
   Branch,
@@ -220,6 +221,9 @@ export function Rehearsal({
   );
   const [length, setLength] = useState<ConversationLength>("open");
   const [tuning, setTuning] = useState<Tuning>(defaultTuning);
+  /** 4.0 §11: ИИ играет пользователя, пользователь — собеседника. */
+  const [reverse, setReverse] = useState(false);
+  const reversed = useMemo(() => reverseRoles(scenario), [scenario]);
   const [rememberScenario, setRememberScenario] = useState(false);
   const [timelines, setTimelines] = useState<Timeline[]>(
     initialAttempt?.branches ?? [],
@@ -588,15 +592,17 @@ export function Rehearsal({
           model: prefs.model || undefined,
           difficulty,
           style: prefs.coachStyle,
-          situation: scenario.context,
-          goal: scenario.goal,
+          situation: reverse ? reversed.situation : scenario.context,
+          goal: reverse ? reversed.goal : scenario.goal,
           messages: cloudHistory(next),
           sessionId: id,
           context: {
             persona,
-            role: scenario.role,
-            counterpartGoal: characterFor(scenario, persona).currentGoal,
-            hiddenInterests: scenario.hiddenInterests,
+            role: reverse ? reversed.role : scenario.role,
+            counterpartGoal: reverse
+              ? reversed.counterpartGoal
+              : characterFor(scenario, persona).currentGoal,
+            hiddenInterests: reverse ? [] : scenario.hiddenInterests,
             // 7.0: не последние 12 строк, а отобранные по теме и закреплённые записи.
             memory: retrieveMemory(
               records,
@@ -941,6 +947,10 @@ export function Rehearsal({
                   onChange={(e) => {
                     setMode(e.target.value as typeof mode);
                     setConsent(false);
+                    if (reverse) {
+                      setReverse(false);
+                      setMessages(opening(engine.sim));
+                    }
                   }}
                 >
                   <option value="offline">Автономный сценарий</option>
@@ -990,6 +1000,32 @@ export function Rehearsal({
                     обещания и договорённости сохраняются в памяти даже
                     через сотни реплик.
                   </small>
+                </label>
+              )}
+              {mode === "ai" && (
+                <label className="checkbox">
+                  <input
+                    type="checkbox"
+                    checked={reverse}
+                    onChange={(e) => {
+                      const on = e.target.checked;
+                      setReverse(on);
+                      setMessages(
+                        on
+                          ? [{ role: "assistant", content: reversed.firstLine, state: engine.sim }]
+                          : opening(engine.sim),
+                      );
+                    }}
+                  />
+                  <span>
+                    Поменяться ролями: ИИ говорит от вашего лица, вы отвечаете
+                    за «{scenario.role}»
+                    <small>
+                      Помогает увидеть ситуацию с другой стороны. Позиция,
+                      которую играет ИИ, — модель по описанию сценария, а не
+                      правда о реальном человеке.
+                    </small>
+                  </span>
                 </label>
               )}
               <label>

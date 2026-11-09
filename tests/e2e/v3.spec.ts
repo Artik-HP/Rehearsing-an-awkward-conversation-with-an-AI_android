@@ -408,3 +408,19 @@ test("3.0: «Честное зеркало» показывает привычк
   await page.getByRole("button", { name: /^Повторить с реплики: Ты всегда просишь/ }).click();
   await expect(page.getByLabel("Своя реплика", { exact: true })).toHaveValue(/Ты всегда просишь в последний момент/);
 });
+
+test("4.0: «Поменяться ролями» — ИИ говорит от лица пользователя", async ({ page }) => {
+  const payloads: any[] = [];
+  await page.route("**/api/ai", async (route) => {
+    payloads.push(route.request().postDataJSON());
+    await route.fulfill({ json: { text: "Ответ 1", data: { reply: "Ответ 1", newFacts: [] }, model: "test/model", chargedCost: 0 } });
+  });
+  await startAI(page);
+  await page.getByLabel(/Поменяться ролями/).check();
+  await expect(page.getByText("Извини, но я не смогу тебе помочь с этим.", { exact: true })).toBeVisible();
+  await send(page, "Серьёзно? Я же тебе столько раз помогал.");
+  await expect(page.getByText("Ответ 1", { exact: true })).toBeVisible();
+  expect(payloads[0].context.role).toMatch(/позиция пользователя/);
+  expect(payloads[0].situation).toMatch(/ПОМЕНЯТЬСЯ РОЛЯМИ/);
+  expect(payloads[0].context.hiddenInterests).toEqual([]);
+});
