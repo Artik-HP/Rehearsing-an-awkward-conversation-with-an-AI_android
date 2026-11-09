@@ -425,3 +425,29 @@ test("4.0: «Поменяться ролями» — ИИ говорит от л
   expect(payloads[0].situation).toMatch(/ПОМЕНЯТЬСЯ РОЛЯМИ/);
   expect(payloads[0].context.hiddenInterests).toEqual([]);
 });
+
+test("5.0: незавершённую репетицию можно продолжить с главного экрана", async ({ page }) => {
+  await page.goto("/");
+  await page.getByRole("button", { name: "Начать репетицию", exact: true }).click();
+  await page.getByLabel("Формат", { exact: true }).selectOption("offline");
+  await page.getByLabel("Своя реплика", { exact: true }).fill("Сегодня вечером я не смогу, у меня свои планы.");
+  await page.getByRole("button", { name: "Отправить реплику", exact: true }).click();
+  await page.goto("/#home");
+  await page.reload();
+  await expect(page.getByText("Продолжить репетицию")).toBeVisible();
+  await page.getByRole("button", { name: "Продолжить", exact: true }).click();
+  await expect(page.getByText("Сегодня вечером я не смогу, у меня свои планы.")).toBeVisible();
+  await page.getByRole("button", { name: "Завершить и посмотреть разбор" }).click();
+  await page.goto("/#home");
+  await expect(page.getByText("Продолжить репетицию")).toHaveCount(0);
+});
+
+test("5.0: в приватном режиме черновик не сохраняется", async ({ page }) => {
+  await page.addInitScript(() => localStorage.setItem("rehearsal-settings", JSON.stringify({ privateMode: true })));
+  await page.goto("/");
+  await page.getByRole("button", { name: "Начать репетицию", exact: true }).click();
+  await page.getByLabel("Формат", { exact: true }).selectOption("offline");
+  await page.getByLabel("Своя реплика", { exact: true }).fill("Нет, спасибо.");
+  await page.getByRole("button", { name: "Отправить реплику", exact: true }).click();
+  expect(await page.evaluate(() => localStorage.getItem("rehearsal-draft"))).toBeNull();
+});

@@ -20,6 +20,7 @@ import {
 import { levelOf, personaIds } from "../../shared/types";
 import { V3Context, V3Debrief } from "./ScenarioV3Panels";
 import { reverseRoles } from "../../shared/role-reversal";
+import { clearDraft, saveDraft, shouldSaveDraft } from "../lib/draft";
 import type { Level3, Tuning } from "../../shared/simulation";
 import type {
   Branch,
@@ -321,6 +322,25 @@ export function Rehearsal({
       block: "nearest",
     });
   }, [messages.length, busy]);
+  // 5.0 §14: черновик незавершённой репетиции для продолжения после закрытия.
+  useEffect(() => {
+    if (finished) {
+      clearDraft();
+      return;
+    }
+    if (
+      shouldSaveDraft({
+        privateMode: prefs.privateMode,
+        sensitive,
+        sensitiveConsent: sensitiveSaveConsent,
+        finished,
+        userTurns,
+        replay: !!initialAttempt,
+      })
+    )
+      saveDraft({ scenario, messages, difficulty, mode, date: new Date().toISOString() });
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [messages, finished]);
   // Смена уровня или характера до первой реплики пересчитывает исходное состояние.
   useEffect(() => {
     if (begun || initialAttempt || resume) return;

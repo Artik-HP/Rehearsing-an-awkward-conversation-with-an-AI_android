@@ -45,6 +45,7 @@ import type { Branch, Difficulty, Message, Scenario } from "../shared/types";
 import { findScenario, makeCustomScenario, scenarios } from "./domain/engine";
 import { personas } from "../shared/simulation";
 import { defaults, readPreferences } from "./lib/preferences";
+import { clearDraft, loadDraft } from "./lib/draft";
 import type { Preferences } from "./lib/preferences";
 import { download, duration, readableDate, storage } from "./lib/storage";
 import type { Attempt, Favorite } from "./lib/storage";
@@ -191,6 +192,7 @@ function ConversationArt() {
 export default function App() {
   const [page, setPage] = useState<Page>(pageFromHash);
   const [prefs, setPrefs] = useState<Preferences>(readPreferences);
+  const [draft, setDraft] = useState(loadDraft);
   const [selected, setSelected] = useState<Scenario | null>(null);
   const [initialAttempt, setInitialAttempt] = useState<Attempt>();
   const [practiceMode, setPracticeMode] = useState<"offline" | "ai">("offline");
@@ -312,6 +314,10 @@ export default function App() {
     window.scrollTo(0, 0);
     if (["favorites", "history", "catalog"].includes(value)) void refresh();
   }
+  // Черновик перечитывается при возврате на главную.
+  useEffect(() => {
+    if (page === "home") setDraft(loadDraft());
+  }, [page]);
   function start(
     scenario: Scenario,
     attempt?: Attempt,
@@ -564,6 +570,37 @@ export default function App() {
                 </div>
                 <ConversationArt />
               </section>
+              {draft && (
+                <section className="surface draft-card" aria-label="Незавершённая репетиция">
+                  <div>
+                    <strong>Продолжить репетицию</strong>
+                    <p>
+                      «{draft.scenario.title}» · реплик:{" "}
+                      {draft.messages.filter((m) => m.role === "user").length}
+                    </p>
+                  </div>
+                  <button
+                    className="button primary"
+                    onClick={() =>
+                      start(draft.scenario, undefined, draft.mode, {
+                        difficulty: draft.difficulty,
+                        resume: draft.messages,
+                      })
+                    }
+                  >
+                    Продолжить
+                  </button>
+                  <button
+                    className="button subtle"
+                    onClick={() => {
+                      clearDraft();
+                      setDraft(undefined);
+                    }}
+                  >
+                    Удалить черновик
+                  </button>
+                </section>
+              )}
               <section className="home-modes">
                 <button
                   onClick={() => {
