@@ -57,3 +57,21 @@ test("5.1: обучение при первом запуске — пять ша
   await expect(page.getByText(/Шаг \d из 5/)).toHaveCount(0);
   await context.close();
 });
+
+test("6.0: собеседование без диплома — форма и роль интервьюера в запросе", async ({ page }) => {
+  const payloads: any[] = [];
+  await page.route("**/api/ai", async (route) => {
+    payloads.push(route.request().postDataJSON());
+    await route.fulfill({ json: { text: "Почему мы должны рассматривать вас без профильного образования?", data: { reply: "Почему мы должны рассматривать вас без профильного образования?", newFacts: [] }, model: "test/model", chargedCost: 0 } });
+  });
+  await page.goto("/");
+  await page.getByRole("button", { name: "Собеседование без диплома" }).click();
+  await page.getByLabel("Что я умею?").fill("Node.js, PostgreSQL, Telegram-боты, деплой на VPS");
+  await page.getByRole("button", { name: "Начать собеседование" }).click();
+  await page.getByLabel("Согласен отправлять текст этой репетиции", { exact: true }).check();
+  await page.getByLabel("Своя реплика", { exact: true }).fill("Здравствуйте! Готов показать свои проекты.");
+  await page.getByRole("button", { name: "Отправить реплику", exact: true }).click();
+  await expect(page.getByText(/без профильного образования/).first()).toBeVisible();
+  expect(payloads[0].context.setup.mode).toBe("interview");
+  expect(payloads[0].situation).toMatch(/HR-рекрутер/);
+});

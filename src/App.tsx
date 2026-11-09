@@ -68,6 +68,7 @@ import { Settings } from "./pages/Settings";
 import { QuickPreparation } from "./components/QuickPreparation";
 import { CreateConversation } from "./pages/CreateConversation";
 import { Help } from "./pages/Help";
+import { JobInterview } from "./pages/JobInterview";
 import { Onboarding, shouldShowOnboarding } from "./components/Onboarding";
 import { openGuide } from "./components/HelpTip";
 
@@ -83,6 +84,7 @@ type Page =
   | "progress"
   | "drills"
   | "create"
+  | "jobs"
   | "help"
   | "practice";
 const navigation: { id: Page; label: string; icon: LucideIcon }[] = [
@@ -132,6 +134,7 @@ const pageFromHash = (): Page => {
     "progress",
     "drills",
     "create",
+    "jobs",
     "help",
     "practice",
   ].includes(hash)
@@ -412,6 +415,8 @@ export default function App() {
                 ? "Настройки"
                 : page === "create"
                   ? "Создать свой разговор"
+                  : page === "jobs"
+                    ? "Работа и собеседования"
                 : navigation.find((item) => item.id === page)?.label;
   return (
     <div className="app-shell">
@@ -621,6 +626,28 @@ export default function App() {
                   </button>
                 </section>
               )}
+              <section className="home-studios" aria-label="Главные разделы">
+                <article className="surface studio">
+                  <h2>❤️ Знакомства и отношения</h2>
+                  <div className="template-cards">
+                    {["Познакомиться", "Пригласить на свидание", "Начать переписку", "Поговорить о чувствах", "Обсудить близость", "Решить конфликт", "Помириться"].map((label) => (
+                      <button key={label} className="button subtle" onClick={() => navigate("create")}>
+                        {label}
+                      </button>
+                    ))}
+                  </div>
+                </article>
+                <article className="surface studio">
+                  <h2>💼 Работа и собеседования</h2>
+                  <div className="template-cards">
+                    {["Собеседование без диплома", "HR-интервью", "Техническое интервью", "Доказать свои навыки", "Обсудить зарплату", "Получить практическое задание", "Обратная связь после отказа"].map((label) => (
+                      <button key={label} className="button subtle" onClick={() => navigate("jobs")}>
+                        {label}
+                      </button>
+                    ))}
+                  </div>
+                </article>
+              </section>
               <section className="home-modes">
                 <button
                   onClick={() => {
@@ -923,6 +950,13 @@ export default function App() {
             />
           )}
           {page === "help" && <Help onOnboarding={() => setOnboarding(true)} />}
+          {page === "jobs" && (
+            <JobInterview
+              onStart={(scenario, trainingMode) =>
+                start(scenario, undefined, "ai", { difficulty: trainingMode === "expert" ? "extreme" : "medium", trainingMode })
+              }
+            />
+          )}
           {page === "progress" && (
             <Progress
               attempts={attempts}
