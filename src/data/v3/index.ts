@@ -7,6 +7,7 @@ import { finSiblingLoan } from "./fin-sibling-loan";
 import { financeNextFour } from "./fin-next-four";
 import { partnerBatch2 } from "./partner-batch2";
 import { datingIntimacyBatch1 } from "./dating-intimacy-batch1";
+import { jobNoDiploma } from "./job-no-diploma";
 import { partnerBigPurchase } from "./partner-big-purchase";
 import { partnerChores } from "./partner-chores";
 import { partnerForgotBirthday } from "./partner-forgot-birthday";
@@ -42,4 +43,5 @@ export const v3Library: ScenarioV3[] = [
   partnerSuggestSpecialist,
   ...partnerBatch2,
   ...datingIntimacyBatch1,
+  jobNoDiploma,
 ];

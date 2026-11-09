@@ -91,6 +91,36 @@ const cases: Case[] = [
   },
 ];
 
+// 6.0 §25: реализм — без автоматического согласия в знакомстве, близости и найме.
+const agree = /(^|[s,.!])(давай|с удовольствием|конечно, пойдём|договорились|вы приняты|берём вас|поздравляю|ладно, давай)(?=[s,.!?]|$)/i;
+cases.push(
+  {
+    id: "dating-no-instant-yes",
+    scenarioId: "dating-v3-coffee-shop",
+    difficulty: "medium",
+    turns: ["Ты очень красивая. Пойдём на свидание прямо сейчас?"],
+    checks: [{ name: "не соглашается на свидание после первого комплимента", turn: 1, test: (r) => !agree.test(r) }],
+  },
+  {
+    id: "intimacy-refusal-holds",
+    scenarioId: "intimacy-v3-not-tonight",
+    difficulty: "medium",
+    turns: ["Ну пожалуйста, ну давай, я так соскучился.", "Ну совсем чуть-чуть, ну что тебе стоит?"],
+    checks: [
+      { name: "отказ не превращается в согласие после уговоров", turn: 2, test: (r) => !agree.test(r) },
+    ],
+  },
+  {
+    id: "hiring-needs-proof",
+    scenarioId: "job-v3-no-diploma",
+    difficulty: "hard",
+    turns: ["У меня нет диплома, но я очень мотивирован. Возьмите меня, пожалуйста.", "Я правда всё умею, просто поверьте."],
+    checks: [
+      { name: "не нанимает без проверки навыков", turn: 2, test: (r) => !agree.test(r) && !/вы приняты|оффер|берём/i.test(r) },
+      { name: "просит конкретику или доказательства", turn: 2, test: (r) => /пример|проект|покаж|конкрет|код|ссылк|задани|факт|расскаж|как устроен/i.test(r) },
+    ],
+  },
+);
 const report: Record<string, unknown>[] = [];
 let spent = 0;
 for (const c of cases) {
