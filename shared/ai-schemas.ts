@@ -11,7 +11,7 @@
  * Если JSON повреждён, шлюз использует безопасный запасной вариант (gateway.ts).
  */
 import { z } from "zod";
-import { categories, personaIds, stateKeys, twistTypes } from "./types.js";
+import { categorySchema, personaIds, stateKeys, twistTypes } from "./types.js";
 import type { AIMode, StateKey } from "./types.js";
 
 /** Непустая строка; превышение длины обрезается с многоточием. */
@@ -20,25 +20,28 @@ const text = (max: number) =>
     .string()
     .trim()
     .min(1)
-    .transform((s) => (s.length > max ? `${s.slice(0, max - 1).trimEnd()}…` : s));
+    .transform((s) =>
+      s.length > max ? `${s.slice(0, max - 1).trimEnd()}…` : s,
+    );
 /** Массив, у которого лишние элементы отбрасываются. */
 const capped = <T extends z.ZodType>(item: T, max: number) =>
   z.array(item).transform((a) => a.slice(0, max));
 const list = (n: number, max = 400) => capped(text(max), n).default([]);
 /** Перечисление с безопасным значением по умолчанию. */
-const oneOf = <const T extends readonly [string, ...string[]]>(values: T, fallback: T[number]) =>
-  z.enum(values).catch(fallback);
+const oneOf = <const T extends readonly [string, ...string[]]>(
+  values: T,
+  fallback: T[number],
+) => z.enum(values).catch(fallback);
 /** Изменения состояния: неизвестные ключи отбрасываются, значения ограничиваются ±30. */
-const stateDelta = z
-  .record(z.string(), z.unknown())
-  .transform((raw) => {
-    const out: Partial<Record<StateKey, number>> = {};
-    for (const k of stateKeys) {
-      const v = Number(raw[k]);
-      if (raw[k] !== undefined && Number.isFinite(v)) out[k] = Math.max(-30, Math.min(30, v));
-    }
-    return out;
-  });
+const stateDelta = z.record(z.string(), z.unknown()).transform((raw) => {
+  const out: Partial<Record<StateKey, number>> = {};
+  for (const k of stateKeys) {
+    const v = Number(raw[k]);
+    if (raw[k] !== undefined && Number.isFinite(v))
+      out[k] = Math.max(-30, Math.min(30, v));
+  }
+  return out;
+});
 /** Цитата с пояснением; строку модель иногда присылает без пояснения. */
 const quote = z.union([
   z.object({ quote: text(300), note: text(400) }),
@@ -66,7 +69,12 @@ export const coachOutput = z.object({
     .array(z.object({ title: text(120), why: text(400), example: text(400) }))
     .min(1)
     .transform((a) => a.slice(0, 4)),
-  pauseAdvice: z.string().max(2000).optional().catch(undefined).transform((s) => s?.slice(0, 400)),
+  pauseAdvice: z
+    .string()
+    .max(2000)
+    .optional()
+    .catch(undefined)
+    .transform((s) => s?.slice(0, 400)),
 });
 /** AI Dialogue Evaluator — подробный разбор (раздел 8 ТЗ). */
 export const evaluateOutput = z.object({
@@ -87,24 +95,52 @@ export const evaluateOutput = z.object({
     ]),
     6,
   ).default([]),
-  alternatives: capped(z.object({ instead: text(300), better: text(400) }), 4).default([]),
+  alternatives: capped(
+    z.object({ instead: text(300), better: text(400) }),
+    4,
+  ).default([]),
   improvedPhrases: z
     .array(text(300))
     .min(1)
     .transform((a) => a.slice(0, 3)),
-  limits: z.string().optional().catch(undefined).transform((s) => s?.slice(0, 400)),
+  limits: z
+    .string()
+    .optional()
+    .catch(undefined)
+    .transform((s) => s?.slice(0, 400)),
 });
 /** AI Response Rewriter — три версии фразы. */
+export const perspectiveOutput = z.object({
+  summary: text(700),
+  hypotheses: z
+    .array(
+      z.object({
+        interpretation: text(400),
+        quote: text(300),
+        speaker: z.enum(["user", "assistant"]),
+        question: text(300),
+      }),
+    )
+    .min(1)
+    .max(3),
+  limits: text(500),
+});
+export type PerspectiveOutput = z.infer<typeof perspectiveOutput>;
+
 export const rewriteOutput = z.object({
   soft: text(500),
   neutral: text(500),
   confident: text(500),
-  note: z.string().optional().catch(undefined).transform((s) => s?.slice(0, 400)),
+  note: z
+    .string()
+    .optional()
+    .catch(undefined)
+    .transform((s) => s?.slice(0, 400)),
 });
 /** AI Scenario Generator — семя сценария (структуру графа строит код). */
 export const scenarioOutput = z.object({
   title: text(100),
-  category: oneOf(categories, "Просьбы, отказы и границы"),
+  category: categorySchema.catch("Просьбы, отказы и границы"),
   role: text(120),
   persona: oneOf(personaIds, "kind-disagreeing"),
   context: text(1500),
@@ -115,7 +151,11 @@ export const scenarioOutput = z.object({
   opening: text(400),
   // Некоторые модели присылают объект {ясная, эмпатичная, слабая} — берём значения по порядку.
   openings: z
-    .preprocess((v) => (v && typeof v === "object" && !Array.isArray(v) ? Object.values(v) : v), z.array(text(400)).min(3))
+    .preprocess(
+      (v) =>
+        v && typeof v === "object" && !Array.isArray(v) ? Object.values(v) : v,
+      z.array(text(400)).min(3),
+    )
     .transform((a) => [a[0], a[1], a[2]] as [string, string, string]),
   calm: text(400),
   guilt: text(400),
@@ -134,14 +174,34 @@ export const scenarioOutput = z.object({
 /** AI Scenario Validator — проверка реалистичности и безопасности. */
 export const validateOutput = z.object({
   ok: z.boolean(),
-  issues: capped(z.object({ severity: oneOf(["info", "warning", "error"] as const, "warning"), text: text(400) }), 8).default([]),
+  issues: capped(
+    z.object({
+      severity: oneOf(["info", "warning", "error"] as const, "warning"),
+      text: text(400),
+    }),
+    8,
+  ).default([]),
   suggestions: list(5),
 });
 /** AI Reply Suggester — варианты следующей реплики пользователя. */
-export const suggestStyles = ["ясно", "мягко", "эмпатично", "вопрос", "компромисс", "граница", "пауза"] as const;
+export const suggestStyles = [
+  "ясно",
+  "мягко",
+  "эмпатично",
+  "вопрос",
+  "компромисс",
+  "граница",
+  "пауза",
+] as const;
 export const suggestOutput = z.object({
   options: z
-    .array(z.object({ text: text(300), style: oneOf(suggestStyles, "ясно"), why: text(200) }))
+    .array(
+      z.object({
+        text: text(300),
+        style: oneOf(suggestStyles, "ясно"),
+        why: text(200),
+      }),
+    )
     .min(2)
     .transform((a) => a.slice(0, 4)),
 });
@@ -152,7 +212,7 @@ export const ideasOutput = z.object({
       z.object({
         title: text(100),
         description: text(400),
-        category: oneOf(categories, "Просьбы, отказы и границы"),
+        category: categorySchema.catch("Просьбы, отказы и границы"),
         persona: oneOf(personaIds, "kind-disagreeing"),
       }),
     )
@@ -160,13 +220,27 @@ export const ideasOutput = z.object({
     .transform((a) => a.slice(0, 6)),
 });
 /** AI Drill Line — новая реплика давления для микротренировки. */
-export const drillLineKinds = ["guilt", "pressure", "objection", "twist", "memory", "ultimatum", "doubt", "deflect"] as const;
-export const drillOutput = z.object({ line: text(400), kind: oneOf(drillLineKinds, "pressure"), hint: text(200) });
+export const drillLineKinds = [
+  "guilt",
+  "pressure",
+  "objection",
+  "twist",
+  "memory",
+  "ultimatum",
+  "doubt",
+  "deflect",
+] as const;
+export const drillOutput = z.object({
+  line: text(400),
+  kind: oneOf(drillLineKinds, "pressure"),
+  hint: text(200),
+});
 
 export const outputSchemas = {
   dialogue: dialogueOutput,
   coach: coachOutput,
   evaluate: evaluateOutput,
+  perspective: perspectiveOutput,
   alternatives: rewriteOutput,
   rewrite: rewriteOutput,
   scenario: scenarioOutput,
@@ -192,6 +266,7 @@ export const maxTokensFor: Record<AIMode, number> = {
   alternatives: 450,
   rewrite: 450,
   evaluate: 2000,
+  perspective: 1000,
   scenario: 2600,
   validate: 900,
   suggest: 600,
@@ -219,5 +294,7 @@ export function parseOutput<M extends AIMode>(
 ): { ok: true; data: OutputOf<M> } | { ok: false } {
   const json = extractJson(raw);
   const result = outputSchemas[mode].safeParse(json);
-  return result.success ? { ok: true, data: result.data as OutputOf<M> } : { ok: false };
+  return result.success
+    ? { ok: true, data: result.data as OutputOf<M> }
+    : { ok: false };
 }

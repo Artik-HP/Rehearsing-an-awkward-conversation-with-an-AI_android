@@ -10,6 +10,7 @@ import {
   Coffee,
   GraduationCap,
   Baby,
+  Wallet,
   Clock3,
   Download,
   Hand,
@@ -62,6 +63,7 @@ import { Progress } from "./pages/Progress";
 import { Drills } from "./pages/Drills";
 import { Builder } from "./pages/Builder";
 import { Settings } from "./pages/Settings";
+import { QuickPreparation } from "./components/QuickPreparation";
 
 type Page =
   | "home"
@@ -96,6 +98,7 @@ const categoryIcons = [
   Coffee,
   GraduationCap,
   Baby,
+  Wallet,
 ];
 export const plural = (
   n: number,
@@ -672,7 +675,7 @@ export default function App() {
                   <div>
                     <span className="eyebrow">КОГДА РАЗГОВОР УЖЕ СКОРО</span>
                     <h2>
-                      Пять минут,
+                      Несколько минут,
                       <br />
                       <em>чтобы собраться.</em>
                     </h2>
@@ -686,7 +689,7 @@ export default function App() {
                     </button>
                   </div>
                   <div className="five-min">
-                    5<span>минут для себя</span>
+                    2–10<span>минут для себя</span>
                   </div>
                 </div>
                 <div className="progress-card">
@@ -1137,11 +1140,13 @@ export default function App() {
         />
       )}
       {quick && (
-        <QuickDialog
+        <QuickPreparation
           onClose={() => setQuick(false)}
-          onStart={() => {
+          prefs={prefs}
+          notify={notify}
+          onStart={(scenario) => {
             setQuick(false);
-            navigate("builder");
+            start(scenario);
           }}
         />
       )}
@@ -1311,77 +1316,6 @@ function CustomDialog({
             <Plus size={17} />
           </button>
         </form>
-      </section>
-    </div>
-  );
-}
-function QuickDialog({
-  onClose,
-  onStart,
-}: {
-  onClose: () => void;
-  onStart: () => void;
-}) {
-  const [goal, setGoal] = useState("");
-  const dialogRef = useDialog(onClose);
-  const [error, setError] = useState("");
-  return (
-    <div className="modal-backdrop">
-      <section
-        ref={dialogRef}
-        className="modal quick-modal"
-        role="dialog"
-        aria-modal="true"
-        aria-labelledby="quick-title"
-      >
-        <button
-          className="icon-button modal-close"
-          aria-label="Закрыть"
-          onClick={onClose}
-        >
-          <X size={21} />
-        </button>
-        <span className="eyebrow">ПЯТЬ МИНУТ ДО РАЗГОВОРА</span>
-        <h2 id="quick-title">Сначала — самое важное.</h2>
-        <ol>
-          <li>Сделайте спокойную паузу. Не спешите отвечать.</li>
-          <li>Назовите одну цель разговора.</li>
-          <li>Решите, какую границу вы хотите сохранить.</li>
-          <li>Подготовьте одну короткую первую фразу.</li>
-        </ol>
-        <label>
-          Что вы хотите сказать?
-          <textarea
-            autoFocus
-            rows={3}
-            value={goal}
-            onChange={(e) => setGoal(e.target.value)}
-            maxLength={1000}
-          />
-        </label>
-        <div className="button-row">
-          <button
-            className="button primary"
-            disabled={!goal.trim()}
-            onClick={() =>
-              void storage
-                .saveFavorite(goal)
-                .then(onClose)
-                .catch(() => setError("Не удалось сохранить фразу."))
-            }
-          >
-            Сохранить мою фразу
-            <Star size={16} />
-          </button>
-          {error && (
-            <p className="error" role="alert">
-              {error}
-            </p>
-          )}
-          <button className="button subtle" onClick={onStart}>
-            Открыть конструктор
-          </button>
-        </div>
       </section>
     </div>
   );

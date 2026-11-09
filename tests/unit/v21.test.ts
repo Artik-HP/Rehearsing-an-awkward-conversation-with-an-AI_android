@@ -144,9 +144,9 @@ describe("новые ИИ-модули", () => {
     messages: [{ role: "user", content: "Предложи варианты" }],
     sessionId: "c75dd808-276b-4c04-b7e8-3d62486c2a8f",
   });
-  it("у всех девяти модулей разные промпты с общими правилами безопасности", () => {
+  it("у всех ИИ-модулей разные промпты с общими правилами безопасности", () => {
     const prompts = aiModes.map((mode) => systemPrompt({ ...request, mode }));
-    expect(aiModes.length).toBe(10);
+    expect(aiModes.length).toBe(11);
     expect(new Set(prompts.filter((_, i) => aiModes[i] !== "alternatives")).size).toBe(aiModes.length - 1);
     for (const p of prompts) expect(p).toContain("Никаких угроз");
     expect(systemPrompt(request)).toContain("преувеличения симптомов");

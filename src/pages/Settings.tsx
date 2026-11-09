@@ -515,7 +515,7 @@ export function Settings({
             </small>
           </section>
           <p className="micro-copy">
-            Репетиция · 3.0.0-alpha.1
+            Репетиция · 3.0.0-alpha.2
             <br />
             Практика общения без оценок личности.
           </p>

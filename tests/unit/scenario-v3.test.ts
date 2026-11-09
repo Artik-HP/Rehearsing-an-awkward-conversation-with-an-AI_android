@@ -186,10 +186,12 @@ describe.each(v3Library.map((s) => [s.id, s] as const))("ScenarioV3: прого�
       expect(played.nodes[result.nodeId]).toBeDefined();
     }
   });
-  it("в репликах нет заглушек и обращения на «вы» к партнёру", () => {
+  it("в репликах нет заглушек, а партнёру не говорят «вы»", () => {
     for (const node of Object.values(played.nodes)) {
       expect(node.text).not.toMatch(/TODO|xxx|lorem|\{\{|undefined/i);
-      for (const c of node.choices) expect(c.text).not.toMatch(/(^|\s)(вы|вам|вас|ваш\p{L}*)(?=\s|[,.!?…]|$)/iu);
+      // «Вы» к партнёру — ошибка только в романтической категории; с банком или коллектором «вы» уместно.
+      if (source.category === "Романтические отношения")
+        for (const c of node.choices) expect(c.text).not.toMatch(/(^|\s)(вы|вам|вас|ваш\p{L}*)(?=\s|[,.!?…]|$)/iu);
     }
   });
 });
@@ -204,8 +206,14 @@ describe("ScenarioV3: партия как целое", () => {
     copy.title = "Копия эталона";
     expect(crossCheckV3([ref, copy]).length).toBeGreaterThan(0);
   });
-  it("в партии разные персонажи и не повторяются стартовые реплики собеседника", () => {
-    expect(new Set(v3Library.map((s) => s.persona)).size).toBe(v3Library.length);
+  it("персонажи разнообразны внутри категории, стартовые реплики собеседника не повторяются", () => {
+    // 25 персонажей на сотни сценариев: в категории персонаж — не чаще, чем в каждом пятом сценарии.
+    const byCategory = new Map<string, string[]>();
+    for (const s of v3Library) byCategory.set(s.category, [...(byCategory.get(s.category) ?? []), s.persona]);
+    for (const [category, list] of byCategory) {
+      const limit = Math.max(1, Math.ceil(list.length / 5));
+      for (const p of new Set(list)) expect(list.filter((x) => x === p).length, category + ": " + p).toBeLessThanOrEqual(limit);
+    }
     expect(new Set(v3Library.map((s) => s.opener)).size).toBe(v3Library.length);
   });
 });

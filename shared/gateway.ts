@@ -2,6 +2,8 @@ import { aiRequestSchema, categories, stateKeys, twistTypes } from "./types.js";
 import { maxTokensFor, parseOutput } from "./ai-schemas.js";
 import type { EvaluateOutput } from "./ai-schemas.js";
 import { groundEvaluation } from "./evaluation-evidence.js";
+import { groundPerspective } from "./perspective-evidence.js";
+import type { PerspectiveOutput } from "./ai-schemas.js";
 import { personaById, personas } from "./simulation.js";
 import type { AIRequest, AIResult, ModelInfo } from "./types.js";
 import { RequestGate } from "./request-gate.js";
@@ -115,6 +117,9 @@ export function systemPrompt(input: AIRequest): string {
       break;
     case "evaluate":
       mode = `Ты оценщик учебного диалога. Собеседник — симуляция: не утверждай, что знаешь намерения реального человека, и не оценивай личность пользователя. Строго раздели наблюдаемые факты (что сказано, цитаты) и вероятные интерпретации (формулируй со словами «возможно», «похоже»). Отметь, где пользователь начинал оправдываться, где чрезмерно уступал, где был без нужды жёстким, где возникло непонимание, какие фразы помогли, какие могли усилить конфликт, как собеседник реагировал на ключевые реплики, и предложи ровно 3 улучшенные фразы. Будь краток: в каждом списке не больше 3 пунктов, каждый пункт до 20 слов, цитаты до 15 слов. Формат: {"userWanted":"…","achieved":"что удалось внутри симуляции","facts":["…"],"interpretations":["…"],"misunderstandings":["…"],"helped":[{"quote":"…","note":"…"}],"escalated":[{"quote":"…","note":"…"}],"justifying":[{"quote":"…","note":"…"}],"overConceding":[{"quote":"…","note":"…"}],"harsh":[{"quote":"…","note":"…"}],"reactions":[{"quote":"реплика пользователя","reaction":"как отреагировал собеседник"}],"alternatives":[{"instead":"…","better":"…"}],"improvedPhrases":["…","…","…"],"limits":"ограничения разбора"}`;
+      break;
+    case "perspective":
+      mode = `Ты исследуешь учебный разговор со стороны виртуального собеседника. Предлагай гипотезы, а не чтение мыслей и не оправдание давления. Не подтверждай обвинения пользователя автоматически. Не ставь диагнозов, не объясняй насилие как норму, не давай медицинских назначений. Оцени только переданные реплики: последняя пользовательская реплика — служебная просьба, её не цитируй как часть разговора. Для каждой из 1–3 гипотез приведи короткую точную цитату, укажи говорящего user или assistant, предложи нейтральный уточняющий вопрос для проверки гипотезы. Если доказательств мало, прямо назови это ограничение. Кратко, не более 20 слов на interpretation и question. Формат: {"summary":"…","hypotheses":[{"interpretation":"Возможно, …","quote":"точный фрагмент","speaker":"user|assistant","question":"…"}],"limits":"…"}`;
       break;
     case "scenario":
       mode = `Ты генератор учебных сценариев сложного разговора. Преобразуй описание пользователя (последняя реплика) в сценарий: определи участников, цель пользователя, основные противоречия и возможные реакции. Не додумывай биографию, характер и мотивы реального собеседника как установленные факты: всё, чего нет в описании, перечисли в assumptions как допущения и делай реплики типовыми. persona — один из: ${personas.map((p) => `${p.id} (${p.label})`).join(", ")}. category — одна из: ${categories.join(", ")}. Каждая реплика до 40 слов. opening — первая реплика собеседника; openings — три первые фразы пользователя: ясная, эмпатичная и «слабая» с оправданиями; calm — спокойное принятие; guilt — давление чувством вины; pressure — настойчивое давление; example — конкретный пример от пользователя; hidden — собеседник раскрывает возможный скрытый интерес или страх; objection — новый аргумент; memory — собеседник вспоминает прошлый эпизод; twist — логичный неожиданный поворот; twistType — один из ${twistTypes.join(", ")}; partial — частичное согласие собеседника; firm — твёрдое повторение позиции пользователем; compromise — компромисс пользователя; close — завершающая фраза пользователя. Каждая реплика — до 25 слов; contradictions и assumptions — до 3 пунктов по 12 слов. Не создавай сценарии с насилием, унижением, сексуальным контентом с несовершеннолетними или планированием вреда; медицинские темы — только как коммуникация. Формат — JSON-объект со всеми полями; openings — массив ровно из трёх строк ["ясная","эмпатичная","слабая"], contradictions и assumptions — массивы строк. Поля: title, category, role, persona, context, goal, counterpartGoal, contradictions, assumptions, opening, openings, calm, guilt, pressure, example, hidden, objection, memory, twist, twistType, partial, firm, compromise, close.`;
@@ -445,6 +450,14 @@ export function createGateway(options: Options = {}) {
             ),
           );
         }
+        if (input.mode === "perspective")
+          Object.assign(
+            parsedOutput.data,
+            groundPerspective(
+              parsedOutput.data as PerspectiveOutput,
+              input.messages.slice(0, -1),
+            ),
+          );
         if (
           input.mode === "dialogue" &&
           (parsedOutput.data as { safety?: boolean }).safety
@@ -516,6 +529,15 @@ export function textOf(mode: AIRequest["mode"], data: any): string {
         `Итог: ${data.achieved}`,
         ...data.improvedPhrases.map((p: string) => `• ${p}`),
       ].join("\n");
+    case "perspective":
+      return [
+        data.summary,
+        ...data.hypotheses.map(
+          (item: any) =>
+            `${item.interpretation} Цитата: «${item.quote}». Вопрос: ${item.question}`,
+        ),
+        data.limits,
+      ].join("\n");
     case "scenario":
       return `${data.title}: ${data.context}`;
     case "suggest":
@@ -563,6 +585,7 @@ export const timeoutFor: Record<AIRequest["mode"], number> = {
   ideas: 45000,
   validate: 45000,
   evaluate: 80000,
+  perspective: 45000,
   scenario: 80000,
 };
 /** Типичные формулировки отказа моделей (англ./рус.). */

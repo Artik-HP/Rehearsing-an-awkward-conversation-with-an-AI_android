@@ -15,6 +15,8 @@ export const categories = [
   "Друзья и соседи",
   "Учёба",
   "Родители и дети",
+  /* 3.0: девятая целевая категория. Только в конце списка — индексы прежних не меняются. */
+  "Финансы и долги",
 ] as const;
 export type Category = (typeof categories)[number];
 /** Названия категорий версии 1.0 остаются читаемыми в истории и импортах. */
@@ -22,6 +24,9 @@ export const legacyCategories: Record<string, Category> = {
   "Покупки и услуги": "Бытовые ситуации",
   Отношения: "Просьбы, отказы и границы",
   "Повседневное общение": "Просьбы, отказы и границы",
+  // Короткие названия, которые может вернуть генератор ИИ.
+  Финансы: "Финансы и долги",
+  "Деньги и долги": "Финансы и долги",
 };
 export const categorySchema = z.preprocess(
   (value) =>
@@ -322,6 +327,7 @@ export const aiModes = [
   "alternatives",
   "rewrite",
   "evaluate",
+  "perspective",
   "scenario",
   "validate",
   "suggest",

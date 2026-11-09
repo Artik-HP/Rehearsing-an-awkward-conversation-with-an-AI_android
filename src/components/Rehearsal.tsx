@@ -40,6 +40,7 @@ import type {
   CoachOutput,
   DialogueOutput,
   EvaluateOutput,
+  PerspectiveOutput,
   SuggestOutput,
 } from "../../shared/ai-schemas";
 import { analyze, analyzeConversation } from "../domain/analysis";
@@ -83,6 +84,8 @@ import {
 } from "../../shared/conversation-safety";
 import type { Attempt, Branch as Timeline } from "../lib/storage";
 import { AudioPanel } from "./AudioPanel";
+import { PerspectiveView } from "./PerspectiveView";
+import { ReviewReflection } from "./ReviewReflection";
 import {
   CopyBlock,
   EvaluationView,
@@ -185,6 +188,9 @@ export function Rehearsal({
   >(null);
   const [suggestConsent, setSuggestConsent] = useState(false);
   const [evaluation, setEvaluation] = useState<EvaluateOutput | null>(null);
+  const [perspective, setPerspective] = useState<PerspectiveOutput | null>(
+    null,
+  );
   const [cost, setCost] = useState(initialAttempt?.cost ?? 0);
   const [memory, setMemory] = useState<string[]>(
     () =>
@@ -328,7 +334,8 @@ export function Rehearsal({
       !endOfTalk &&
       (prefs.handsFree || force) &&
       support.recognition &&
-      mounted.current && epoch === voiceEpoch.current &&
+      mounted.current &&
+      epoch === voiceEpoch.current &&
       activeConversation.current
     )
       void listen();
@@ -345,7 +352,13 @@ export function Rehearsal({
     setListening(true);
     try {
       const heard = (await recognizeOnce()).trim();
-      if (!mounted.current || !activeConversation.current || epoch !== voiceEpoch.current || !heard) return;
+      if (
+        !mounted.current ||
+        !activeConversation.current ||
+        epoch !== voiceEpoch.current ||
+        !heard
+      )
+        return;
       if (prefs.autoSend) setHeardToSend(heard);
       else setText((t) => (t ? `${t} ${heard}` : heard));
     } catch (err) {
@@ -391,7 +404,10 @@ export function Rehearsal({
     }
     const sensitiveAttempt = sensitiveContext({
       ...scenario,
-      context: `${scenario.context} ${nextMessages.map(message => message.content).join(' ')} ${timelines.flatMap(branch => branch.messages).map(message => message.content).join(' ')} ${memory.join(' ')} ${text}`,
+      context: `${scenario.context} ${nextMessages.map((message) => message.content).join(" ")} ${timelines
+        .flatMap((branch) => branch.messages)
+        .map((message) => message.content)
+        .join(" ")} ${memory.join(" ")} ${text}`,
     });
     if (sensitiveAttempt && !sensitiveSaveConsent) {
       setSaveStatus(
@@ -664,6 +680,7 @@ export function Rehearsal({
     activeConversation.current = true;
     setCoach(null);
     setEvaluation(null);
+    setPerspective(null);
     setAiEnded(false);
     setError("");
     notify(
@@ -724,7 +741,7 @@ export function Rehearsal({
     }
   }
 
-  async function askAI(kind: "coach" | "evaluate") {
+  async function askAI(kind: "coach" | "evaluate" | "perspective") {
     setBusy(true);
     setError("");
     request.current = new AbortController();
@@ -742,7 +759,9 @@ export function Rehearsal({
             messages,
             kind === "coach"
               ? "Разбери эту репетицию и предложи улучшения с примерами."
-              : "Сделай подробный разбор этой репетиции по заданному формату.",
+              : kind === "perspective"
+                ? "Предложи проверяемые гипотезы о позиции виртуального собеседника, с цитатами и уточняющими вопросами."
+                : "Сделай подробный разбор этой репетиции по заданному формату.",
           ),
           sessionId: id,
           context: { role: scenario.role, medical },
@@ -752,6 +771,8 @@ export function Rehearsal({
       if (!mounted.current) return;
       if (kind === "coach")
         setCoach((result.data as CoachOutput | undefined) ?? result.text);
+      else if (kind === "perspective" && result.data)
+        setPerspective(result.data as PerspectiveOutput);
       else if (result.data) setEvaluation(result.data as EvaluateOutput);
       else
         setError(
@@ -1333,7 +1354,11 @@ export function Rehearsal({
                 предсказывает поведение реального человека.
               </p>
               <ReportView report={report} onSavePhrase={savePhrase} />
-              <V3Debrief scenario={scenario} messages={messages} onRetrain={initialAttempt ? undefined : onRetrain} />
+              <V3Debrief
+                scenario={scenario}
+                messages={messages}
+                onRetrain={initialAttempt ? undefined : onRetrain}
+              />
               <OutcomesPanel
                 branches={timelines}
                 current={{
@@ -1419,6 +1444,13 @@ export function Rehearsal({
                   >
                     Подробный ИИ-разбор
                   </button>
+                  <button
+                    className="button secondary"
+                    disabled={!coachConsent || busy || !begun}
+                    onClick={() => void askAI("perspective")}
+                  >
+                    Взгляд собеседника
+                  </button>
                 </div>
                 {coach && typeof coach === "string" && (
                   <div className="ai-response">{coach}</div>
@@ -1437,7 +1469,52 @@ export function Rehearsal({
                     {coach.pauseAdvice && <p>{coach.pauseAdvice}</p>}
                   </div>
                 )}
-                {evaluation && <EvaluationView data={evaluation} />}
+                {evaluation && (
+                  <>
+                    <EvaluationView data={evaluation} />
+                    <ReviewReflection
+                      key={JSON.stringify(evaluation)}
+                      title={scenario.title}
+                      allowSave={
+                        !prefs.privateMode &&
+                        (!sensitive || sensitiveSaveConsent)
+                      }
+                      notify={notify}
+                      claims={[
+                        ...evaluation.facts.map((text) => ({
+                          label: "Факт по версии ИИ",
+                          text,
+                        })),
+                        ...evaluation.interpretations.map((text) => ({
+                          label: "Интерпретация",
+                          text,
+                        })),
+                        ...evaluation.escalated.map((item) => ({
+                          label: "Что усиливало конфликт",
+                          text: `«${item.quote}» — ${item.note}`,
+                        })),
+                      ]}
+                    />
+                  </>
+                )}
+                {perspective && (
+                  <>
+                    <PerspectiveView data={perspective} />
+                    <ReviewReflection
+                      key={JSON.stringify(perspective)}
+                      title={scenario.title}
+                      allowSave={
+                        !prefs.privateMode &&
+                        (!sensitive || sensitiveSaveConsent)
+                      }
+                      notify={notify}
+                      claims={perspective.hypotheses.map((item) => ({
+                        label: "Гипотеза собеседника",
+                        text: item.interpretation,
+                      }))}
+                    />
+                  </>
+                )}
               </div>
               <button className="button primary" onClick={onBack}>
                 Выбрать следующую репетицию

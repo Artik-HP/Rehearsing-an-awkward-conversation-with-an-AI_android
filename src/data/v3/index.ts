@@ -1,5 +1,10 @@
 import type { ScenarioV3 } from "../../../shared/scenario-v3";
 import { partnerCancelledWeekend } from "./partner-cancelled-weekend";
+import { finBankRestructuring } from "./fin-bank-restructuring";
+import { finCollectorCall } from "./fin-collector-call";
+import { finFriendOwes } from "./fin-friend-owes";
+import { finSiblingLoan } from "./fin-sibling-loan";
+import { financeNextFour } from "./fin-next-four";
 import { partnerBigPurchase } from "./partner-big-purchase";
 import { partnerChores } from "./partner-chores";
 import { partnerForgotBirthday } from "./partner-forgot-birthday";
@@ -18,6 +23,11 @@ import { partnerSuggestSpecialist } from "./partner-suggest-specialist";
  */
 export const v3Library: ScenarioV3[] = [
   partnerCancelledWeekend,
+  finBankRestructuring,
+  finCollectorCall,
+  finFriendOwes,
+  finSiblingLoan,
+  ...financeNextFour,
   partnerBigPurchase,
   partnerChores,
   partnerForgotBirthday,

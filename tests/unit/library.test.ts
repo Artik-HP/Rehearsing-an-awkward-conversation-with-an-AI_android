@@ -38,6 +38,7 @@ describe("библиотека сценариев", () => {
       "Друзья и соседи": 10,
       "Учёба": 10,
       "Родители и дети": 10,
+      "Финансы и долги": 8,
     };
     for (const category of categories)
       expect(scenarios.filter((s) => s.category === category).length, category).toBeGreaterThanOrEqual(need[category]);
