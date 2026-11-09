@@ -992,6 +992,8 @@ export default function App() {
               initialTrainingMode={practiceOptions.trainingMode}
               extras={practiceOptions.extras as DoctorExtras | undefined}
               onSaved={() => void refresh()}
+              carry={practiceOptions.carry}
+              onNextScene={(carry) => start(selected, undefined, "ai", { difficulty: practiceOptions.difficulty, trainingMode: practiceOptions.trainingMode, carry })}
               onRetrain={(resume) =>
                 start(selected, undefined, "offline", {
                   difficulty: practiceOptions.difficulty,

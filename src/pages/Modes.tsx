@@ -1,3 +1,4 @@
+import type { MemoryRecord } from "../../shared/long-memory";
 import type { TrainingMode } from "../../shared/difficulty-controller";
 import { useState } from "react";
 import {
@@ -60,6 +61,8 @@ export interface StartOptions {
   mode?: "offline" | "ai";
   /** 5.1: режим тренировки (например, адаптивный) из конструктора разговора. */
   trainingMode?: TrainingMode;
+  /** 7.0: продолжение истории — память прошлой сцены. */
+  carry?: { records: MemoryRecord[]; scene: number; days: number };
 }
 type Tab = "partner" | "doctor" | "boss" | "finance" | "refusal" | "multi" | "custom";
 const sensitive =

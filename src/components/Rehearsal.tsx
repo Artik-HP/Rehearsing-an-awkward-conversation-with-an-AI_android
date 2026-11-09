@@ -126,6 +126,7 @@ export interface DoctorExtras {
   finance?: FinanceSetup;
 }
 const isV2 = (s: Scenario) => s.version === 2;
+export const SESSION_BUDGET_USD = 0.1;
 
 export function Rehearsal({
   scenario,
@@ -141,6 +142,8 @@ export function Rehearsal({
   extras = {},
   onSaved,
   onRetrain,
+  carry,
+  onNextScene,
 }: {
   scenario: Scenario;
   prefs: Preferences;
@@ -157,6 +160,9 @@ export function Rehearsal({
   onSaved: () => void;
   /** Повторная тренировка V3: начать новую попытку с трудного момента. */
   onRetrain?: (resume: Message[]) => void;
+  /** 7.0 §10/§19: продолжение истории — память и номер сцены из прошлой встречи. */
+  carry?: { records: MemoryRecord[]; scene: number; days: number };
+  onNextScene?: (carry: { records: MemoryRecord[]; scene: number; days: number }) => void;
 }) {
   const [id] = useState(() => crypto.randomUUID());
   const [trainingMode, setTrainingMode] = useState<TrainingMode>(
@@ -227,12 +233,19 @@ export function Rehearsal({
   const [records, setRecords] = useState<MemoryRecord[]>(() =>
     initialAttempt
       ? addMemory([], initialAttempt.memory ?? [], 0)
-      : restoreMemory(resume ?? [], scenario.memory).records,
+      : carry
+        ? carry.records
+        : restoreMemory(resume ?? [], scenario.memory).records,
   );
   const [length, setLength] = useState<ConversationLength>("open");
   const [tuning, setTuning] = useState<Tuning>(defaultTuning);
   /** 4.0 §11: ИИ играет пользователя, пользователь — собеседника. */
   const [reverse, setReverse] = useState(false);
+  const [initiative, setInitiative] = useState<"low" | "normal" | "high" | "adaptive">("normal");
+  const [search, setSearch] = useState("");
+  const [nextDays, setNextDays] = useState(3);
+  /** 7.0 §25: бюджет одной репетиции; после порога нужно явное подтверждение. */
+  const [budgetOk, setBudgetOk] = useState(false);
   /** 5.1 §15: индекс реплики собеседника, которую разбирают. */
   const [reading, setReading] = useState<number | null>(null);
   const reversed = useMemo(() => reverseRoles(scenario), [scenario]);
@@ -591,6 +604,11 @@ export function Rehearsal({
       setError("Подтвердите передачу текста этой репетиции в облако.");
       return;
     }
+    if (cost >= SESSION_BUDGET_USD && !budgetOk) {
+      setText(trimmed);
+      setError(`Расход этой репетиции достиг ${cost.toFixed(3)}. Подтвердите продолжение кнопкой ниже.`);
+      return;
+    }
     const userMessage: Message = {
       role: "user",
       content: trimmed,
@@ -628,7 +646,11 @@ export function Rehearsal({
           model: prefs.model || undefined,
           difficulty,
           style: prefs.coachStyle,
-          situation: reverse ? reversed.situation : scenario.context,
+          situation: reverse
+            ? reversed.situation
+            : carry
+              ? `Сцена ${carry.scene}. Прошло ${carry.days} дн. с прошлой встречи; вы уже знакомы — не начинай знакомство заново, опирайся на memory. ${scenario.context}`.slice(0, 2500)
+              : scenario.context,
           goal: reverse ? reversed.goal : scenario.goal,
           messages: cloudHistory(next),
           sessionId: id,
@@ -655,6 +677,7 @@ export function Rehearsal({
             length,
             tuning,
             ...(speaker ? { participants, speaker: speaker.name } : {}),
+            ...(initiative !== "normal" ? { initiative } : {}),
             ...(length === "open"
               ? {}
               : { maxTurns: conversationLengthInfo[length].userTurns }),
@@ -1191,6 +1214,17 @@ export function Rehearsal({
                     </select>
                   </label>
                 ))}
+                {mode === "ai" && (
+                  <label>
+                    Инициативность собеседника
+                    <select aria-label="Инициативность собеседника" value={initiative} onChange={(e) => setInitiative(e.target.value as typeof initiative)}>
+                      <option value="low">Низкая</option>
+                      <option value="normal">Средняя</option>
+                      <option value="high">Высокая</option>
+                      <option value="adaptive">Адаптивная</option>
+                    </select>
+                  </label>
+                )}
                 <small>
                   Влияет на выбор реакций и силу изменения состояния собеседника.
                   Даже при мягких возражениях собеседник не обязан соглашаться.
@@ -1271,8 +1305,53 @@ export function Rehearsal({
                     : "Выберите первую фразу ниже или напишите свою. Здесь можно пробовать и ошибаться."}
                 </div>
               )}
+              {messages.length > 12 && (
+                <div className="long-tools">
+                  <input aria-label="Поиск по разговору" placeholder="Поиск по разговору" value={search} onChange={(e) => setSearch(e.target.value)} />
+                  {search.trim().length > 1 && (
+                    <ul className="plan-list">
+                      {messages
+                        .map((m, i) => ({ m, i }))
+                        .filter(({ m }) => m.content.toLowerCase().includes(search.trim().toLowerCase()))
+                        .slice(0, 8)
+                        .map(({ m, i }) => (
+                          <li key={i}>
+                            <button className="text-button" onClick={() => document.getElementById(`msg-${i}`)?.scrollIntoView({ block: "center" })}>
+                              {m.content.slice(0, 80)}
+                            </button>
+                          </li>
+                        ))}
+                    </ul>
+                  )}
+                  {records.some((r) => ["refusal", "promise", "agreement", "boundary", "event"].includes(r.kind) && r.turn > 0) && (
+                    <details>
+                      <summary>Важные события разговора</summary>
+                      <ul className="plan-list">
+                        {records
+                          .filter((r) => ["refusal", "promise", "agreement", "boundary", "event"].includes(r.kind) && r.turn > 0)
+                          .slice(-10)
+                          .map((r) => (
+                            <li key={r.id}>
+                              <button
+                                className="text-button"
+                                onClick={() => {
+                                  let seen = 0;
+                                  const i = messages.findIndex((m) => m.role === "user" && ++seen === r.turn);
+                                  if (i >= 0) document.getElementById(`msg-${i}`)?.scrollIntoView({ block: "center" });
+                                }}
+                              >
+                                {formatMemory(r)}
+                              </button>
+                            </li>
+                          ))}
+                      </ul>
+                    </details>
+                  )}
+                </div>
+              )}
               {messages.map((message, index) => (
                 <div
+                  id={`msg-${index}`}
                   key={`${index}-${message.content.slice(0, 12)}`}
                   className={`message ${message.role}`}
                 >
@@ -1567,6 +1646,17 @@ export function Rehearsal({
           {error && (
             <div className="error" role="alert">
               {error}
+              {error.startsWith("Расход этой репетиции") && (
+                <button
+                  className="text-button"
+                  onClick={() => {
+                    setBudgetOk(true);
+                    setError("");
+                  }}
+                >
+                  Продолжить с расходом
+                </button>
+              )}
               {mode === "ai" && (
                 <button
                   className="text-button"
@@ -1792,6 +1882,22 @@ export function Rehearsal({
                   </>
                 )}
               </div>
+              {mode === "ai" && onNextScene && !initialAttempt && (
+                <div className="next-scene">
+                  <label>
+                    Следующая встреча через
+                    <select aria-label="Следующая встреча через" value={nextDays} onChange={(e) => setNextDays(Number(e.target.value))}>
+                      <option value={1}>1 день</option>
+                      <option value={3}>3 дня</option>
+                      <option value={7}>неделю</option>
+                    </select>
+                  </label>
+                  <button className="button subtle" onClick={() => onNextScene({ records, scene: (carry?.scene ?? 1) + 1, days: nextDays })}>
+                    Продолжить историю: следующая встреча
+                  </button>
+                  <small>Память о прошлой встрече перейдёт в новую сцену: собеседник не начнёт знакомство заново.</small>
+                </div>
+              )}
               <button className="button primary" onClick={onBack}>
                 Выбрать следующую репетицию
                 <ArrowRight size={17} />

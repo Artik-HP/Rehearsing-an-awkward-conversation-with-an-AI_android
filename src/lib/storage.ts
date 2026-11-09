@@ -174,7 +174,10 @@ export const storage = {
       | "scenarioMemory",
     id: string,
   ) {
-    await (await db()).delete(store, id);
+    const store_ = await db();
+    await store_.delete(store, id);
+    // 7.0 §28: удаление своего сценария удаляет и его сохранённую память.
+    if (store === "scenarios") await store_.delete("scenarioMemory", id);
   },
   /** Удаляет попытки и записи старше срока; возвращает число удалённых. */
   async applyRetention(days: number) {

@@ -380,6 +380,8 @@ export const aiContextSchema = z
       .max(3)
       .optional(),
     speaker: z.string().max(40).optional(),
+    /** 7.0 §17: инициативность собеседника. */
+    initiative: z.enum(["low", "normal", "high", "adaptive"]).optional(),
     /** 3.0 §9: тонкая настройка поведения собеседника. */
     tuning: z
       .object({

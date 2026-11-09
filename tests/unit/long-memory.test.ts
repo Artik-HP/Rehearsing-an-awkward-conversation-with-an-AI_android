@@ -217,3 +217,17 @@ describe("долгая память: регрессия живого прого�
     expect(got).toMatch(/15:00/);
   });
 });
+
+import { isAssumption, isHypothetical } from "../../shared/long-memory";
+describe("7.0 §5: целостность контекста", () => {
+  it("гипотетическое не записывается как факт", () => {
+    expect(isHypothetical("Если бы собеседница жила в Питере, она бы согласилась")).toBe(true);
+    expect(addMemory([], ["Представь, что собеседница любит клубы", "Собеседница не любит клубы"], 3).map((r) => r.content)).toEqual(["Собеседница не любит клубы"]);
+  });
+  it("предположение помечается и показывается модели как предположение", () => {
+    const [r] = addMemory([], ["Пользователь думает, что собеседница обиделась"], 4);
+    expect(isAssumption(r.content)).toBe(true);
+    expect(r.status).toBe("assumption");
+    expect(formatMemory(r)).toMatch(/предположение, не факт/);
+  });
+});

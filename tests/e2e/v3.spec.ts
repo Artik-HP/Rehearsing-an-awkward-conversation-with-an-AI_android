@@ -470,3 +470,49 @@ test("5.0: разговор с несколькими участниками —
   expect(payloads[0].context.participants.map((p: any) => p.name)).toEqual(["Мама", "Папа"]);
   await expect(page.locator(".speaker", { hasText: "Папа" })).toBeVisible();
 });
+
+test("7.0: поиск в длинном разговоре и следующая встреча с переносом памяти", async ({ page }) => {
+  test.setTimeout(120_000);
+  const payloads: any[] = [];
+  await page.route("**/api/ai", async (route) => {
+    payloads.push(route.request().postDataJSON());
+    const n = payloads.length;
+    await route.fulfill({ json: { text: `Ответ ${n}`, data: { reply: `Ответ ${n}`, newFacts: n === 2 ? ["Договорились встретиться у фонтана в субботу"] : [] }, model: "test/model", chargedCost: 0 } });
+  });
+  await startAI(page);
+  for (let i = 1; i <= 7; i++) {
+    await send(page, `Реплика номер ${i} про выходные.`);
+    await expect(page.getByText(`Ответ ${i}`, { exact: true })).toBeVisible();
+  }
+  await page.getByLabel("Поиск по разговору").fill("номер 3");
+  await expect(page.getByRole("button", { name: /Реплика номер 3/ })).toBeVisible();
+  await page.getByText("Важные события разговора").click();
+  await expect(page.getByRole("button", { name: /встретиться у фонтана/ })).toBeVisible();
+  await page.getByRole("button", { name: "Завершить и посмотреть разбор" }).click();
+  await page.getByRole("button", { name: "Продолжить историю: следующая встреча" }).click();
+  await page.getByLabel("Согласен отправлять текст этой репетиции", { exact: true }).check();
+  await send(page, "Привет! Ну что, суббота в силе?");
+  await expect(page.getByText(`Ответ ${payloads.length}`, { exact: true })).toBeVisible();
+  const last = payloads.at(-1);
+  expect(last.situation).toMatch(/Сцена 2\. Прошло 3 дн\./);
+  expect(last.context.memory.join(" | ")).toMatch(/фонтана/);
+});
+
+test("7.0: бюджет одной репетиции требует подтверждения", async ({ page }) => {
+  let calls = 0;
+  await page.route("**/api/ai", async (route) => {
+    calls++;
+    await route.fulfill({ json: { text: `Ответ ${calls}`, data: { reply: `Ответ ${calls}`, newFacts: [] }, model: "test/model", chargedCost: 0.06 } });
+  });
+  await startAI(page);
+  await send(page, "Первая реплика.");
+  await expect(page.getByText("Ответ 1", { exact: true })).toBeVisible();
+  await send(page, "Вторая реплика.");
+  await expect(page.getByText("Ответ 2", { exact: true })).toBeVisible();
+  await send(page, "Третья реплика.");
+  await expect(page.getByRole("alert")).toContainText("Расход этой репетиции");
+  expect(calls).toBe(2);
+  await page.getByRole("button", { name: "Продолжить с расходом" }).click();
+  await page.getByRole("button", { name: "Отправить реплику", exact: true }).click();
+  await expect(page.getByText("Ответ 3", { exact: true })).toBeVisible();
+});

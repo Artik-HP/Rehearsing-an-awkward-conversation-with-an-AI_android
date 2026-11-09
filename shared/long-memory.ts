@@ -23,8 +23,8 @@ export interface MemoryRecord {
   content: string;
   /** Номер реплики пользователя, после которой запись появилась. */
   turn: number;
-  /** disputed — найдено противоречие, модель должна уточнить, а не выбирать сама. */
-  status: "active" | "disputed";
+  /** disputed — найдено противоречие; assumption — чьё-то предположение, а не подтверждённый факт. */
+  status: "active" | "disputed" | "assumption";
 }
 export const memoryKindLabels: Record<MemoryKind, string> = {
   refusal: "отказ",
@@ -83,6 +83,12 @@ const similar = (a: string, b: string) => {
   return overlap(x, y) / Math.min(x.size, y.size);
 };
 
+/** Условные и воображаемые утверждения: «если бы…», «представь…», «допустим…», «в шутку». */
+export const isHypothetical = (text: string) =>
+  /(^|[\s,(«])(если бы|представь|представим|допустим|гипотетически|в шутку|понарошку|вдруг бы)(?=[\s,.!?…]|$)/iu.test(norm(text));
+/** Чужая догадка, а не подтверждённый факт: «думает, что», «кажется», «предполагает». */
+export const isAssumption = (text: string) => /(думает, что|кажется, что|предполагает|подозревает|возможно,|наверное)/i.test(norm(text));
+
 /**
  * Добавляет кандидатов от модели. Дубликаты отбрасываются. Если новая запись
  * того же владельца про ту же тему имеет противоположную полярность («любит» /
@@ -95,9 +101,11 @@ export function addMemory(records: readonly MemoryRecord[], candidates: readonly
     if (content.length < 3) continue;
     // Дубликат — только с той же полярностью: «любит» и «не любит» не склеиваются.
     if (out.some((r) => norm(r.content) === norm(content) || (similar(r.content, content) >= 0.9 && negated(r.content) === negated(content)))) continue;
+    // 7.0 §5: гипотетическое не записывается; предположение помечается как предположение.
+    if (isHypothetical(content)) continue;
     const owner = classifyOwner(content);
     const kind = classifyKind(content);
-    const record: MemoryRecord = { id: `m${turn}-${out.length}`, kind, owner, content, turn, status: "active" };
+    const record: MemoryRecord = { id: `m${turn}-${out.length}`, kind, owner, content, turn, status: isAssumption(content) ? "assumption" : "active" };
     const topic = stems(content);
     for (const old of out) {
       if (old.owner !== owner && old.owner !== "unknown" && owner !== "unknown") continue;
@@ -170,7 +178,7 @@ export function retrieveMemory(
 
 /** Строка для блока memory запроса (≤300 символов). */
 export function formatMemory(r: MemoryRecord): string {
-  const head = `[ход ${r.turn} · ${memoryKindLabels[r.kind]}${r.status === "disputed" ? " · ПРОТИВОРЕЧИЕ, уточни" : ""}] `;
+  const head = `[ход ${r.turn} · ${memoryKindLabels[r.kind]}${r.status === "disputed" ? " · ПРОТИВОРЕЧИЕ, уточни" : r.status === "assumption" ? " · предположение, не факт" : ""}] `;
   return (head + r.content).slice(0, 300);
 }
 
