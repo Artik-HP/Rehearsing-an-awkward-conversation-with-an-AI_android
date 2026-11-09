@@ -35,6 +35,8 @@ export interface Preferences {
   scenarioMemoryEnabled: boolean;
   /** 4.0 §7: срок хранения попыток и записей в днях; 0 — бессрочно (по умолчанию). */
   retentionDays: RetentionDays;
+  /** 4.0 §15: персональные рекомендации на странице прогресса. */
+  personalized: boolean;
 }
 export const retentionOptions = [0, 365, 90, 30, 7] as const;
 export type RetentionDays = (typeof retentionOptions)[number];
@@ -57,6 +59,7 @@ export const defaults: Preferences = {
   trainingMode: "normal",
   scenarioMemoryEnabled: false,
   retentionDays: 0,
+  personalized: true,
 };
 const bool = (v: unknown, fallback: boolean) =>
   typeof v === "boolean" ? v : fallback;
@@ -101,6 +104,7 @@ export function readPreferences(): Preferences {
       retentionDays: (retentionOptions as readonly number[]).includes(value.retentionDays)
         ? value.retentionDays
         : 0,
+      personalized: bool(value.personalized, true),
     };
   } catch {
     return { ...defaults };

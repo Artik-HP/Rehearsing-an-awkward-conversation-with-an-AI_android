@@ -859,6 +859,8 @@ export default function App() {
               attempts={attempts}
               onNavigate={(target) => navigate(target)}
               notify={notify}
+              personalized={prefs.personalized}
+              onPersonalized={(personalized) => update({ personalized })}
               onStart={(scenario, difficulty) =>
                 start(scenario, undefined, undefined, { difficulty })
               }

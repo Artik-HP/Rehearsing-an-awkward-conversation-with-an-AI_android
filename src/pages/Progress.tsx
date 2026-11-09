@@ -9,6 +9,7 @@ import { scenarios } from "../domain/engine";
 import { difficultyLabels } from "../domain/labels";
 import { readableDate, storage } from "../lib/storage";
 import type { Attempt, Note } from "../lib/storage";
+import { personalRecommendations } from "../domain/recommendations";
 
 export const focuses: Record<string, { hint: string; match: (s: Scenario) => boolean }> = {
   "Ясный отказ и границы": { hint: "Сказать «нет» коротко и без оправданий.", match: (s) => s.category === "Просьбы, отказы и границы" },
@@ -24,6 +25,10 @@ export const focuses: Record<string, { hint: string; match: (s: Scenario) => boo
   "Переговоры и компромисс": {
     hint: "Обосновывать просьбу и искать вариант для обеих сторон.",
     match: (s) => s.category === "Работа и карьера" || s.category === "Бизнес и фриланс",
+  },
+  "Прямые просьбы": {
+    hint: "Говорить, что именно и к какому сроку вам нужно.",
+    match: (s) => (s.skillsFocus ?? []).includes("clear") || s.category === "Работа и карьера",
   },
   "Спокойствие в конфликте": {
     hint: "Снижать накал и вовремя брать паузу.",
@@ -68,12 +73,17 @@ export function Progress({
   onStart,
   onResume,
   notify,
+  personalized = true,
+  onPersonalized,
 }: {
   attempts: Attempt[];
   onNavigate: (page: "favorites" | "builder" | "recordings" | "drills" | "history") => void;
   onStart: (s: Scenario, d: Difficulty) => void;
   onResume: (attempt: Attempt, index: number) => void;
   notify: (t: string) => void;
+  /** 4.0 §15: персональные рекомендации включены. */
+  personalized?: boolean;
+  onPersonalized?: (value: boolean) => void;
 }) {
   const [notes, setNotes] = useState<Note[]>([]);
   const [focus, setFocus] = useState(Object.keys(focuses)[0]);
@@ -106,6 +116,10 @@ export function Progress({
     return [...map.entries()].filter(([, list]) => list.length > 1);
   }, [attempts]);
   const plan = trainingPlan(focus, attempts);
+  const recommendations = useMemo(
+    () => (personalized ? personalRecommendations(attempts) : []),
+    [attempts, personalized],
+  );
   const max = Math.max(1, ...stats.weeks);
   const comparison = repeated.find(([id]) => id === compare)?.[1] ?? repeated[0]?.[1] ?? [];
   return (
@@ -132,6 +146,39 @@ export function Progress({
           Голосовые записи
         </button>
       </nav>
+      <section className="surface recommendations">
+        <h2>Рекомендации по вашим попыткам</h2>
+        <label className="checkbox">
+          <input
+            type="checkbox"
+            checked={personalized}
+            onChange={(e) => onPersonalized?.(e.target.checked)}
+          />
+          Показывать персональные рекомендации
+        </label>
+        {personalized && !recommendations.length && (
+          <p className="muted">
+            Пока нет повторяющихся трудностей: рекомендация появляется, только если
+            одна и та же привычка встретилась хотя бы в двух попытках.
+          </p>
+        )}
+        {recommendations.map((r) => (
+          <article key={r.focus} className="note">
+            <strong>{r.focus}</strong>
+            <p>
+              Почему: «{r.habit}» встретилось в {r.seen} из последних {r.of} попыток.
+              Например: «{r.example}»
+            </p>
+            <button className="button subtle" onClick={() => setFocus(r.focus)}>
+              Подобрать тренировки по этому навыку
+            </button>
+          </article>
+        ))}
+        <small>
+          Рекомендации считаются заново из сохранённых попыток на устройстве и не
+          хранятся как профиль. Это наблюдения по тексту, а не оценка личности.
+        </small>
+      </section>
       <div className="progress-grid">
         <section className="surface">
           <h2>
