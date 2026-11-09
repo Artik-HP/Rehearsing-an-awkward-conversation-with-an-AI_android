@@ -6,7 +6,7 @@
 import seeds from "../data/seeds.json";
 import { buildScenario } from "../../shared/graph";
 import type { Seed } from "../../shared/graph";
-import type { Branch, Message, PersonaId, Scenario } from "../../shared/types";
+import type { Branch, Message, PersonaId, Scenario, Skill } from "../../shared/types";
 import { analyzeConversation } from "./analysis";
 
 const seedById = (id: string) => {
@@ -56,7 +56,22 @@ export interface PartnerSetup {
   reaction: string;
   goal: string;
   details?: string;
+  /* 4.0 §4: симулятор конфликта — все поля необязательные. */
+  cause?: string;
+  myView?: string;
+  theirView?: string;
+  before?: string;
+  fears?: string;
+  style?: keyof typeof conflictStyles;
 }
+/** Стиль общения, который пользователь хочет потренировать, и навыки, на которые смотрит разбор. */
+export const conflictStyles = {
+  "Спокойно отстаивать позицию": ["boundary", "clear"],
+  "Выразить чувства без обвинений": ["empathy", "clear"],
+  "Признать свою часть ответственности": ["apology", "empathy"],
+  "Договориться о конкретном решении": ["compromise", "summary"],
+  "Выслушать и понять партнёра": ["question", "empathy"],
+} as const satisfies Record<string, readonly Skill[]>;
 export function partnerScenario(setup: PartnerSetup): { scenario: Scenario; branch: Branch } {
   const seed = seedById(partnerTypes[setup.type]);
   const reaction = partnerReactions[setup.reaction] ?? partnerReactions["Не соглашается"];
@@ -66,10 +81,31 @@ export function partnerScenario(setup: PartnerSetup): { scenario: Scenario; bran
   seed.goal = clean(`${setup.goal}. ${seed.goal}`);
   if (setup.details?.trim())
     seed.context = clean(`${seed.context} Ваши обстоятельства: ${setup.details}`, 1500);
+  const parts = [
+    setup.cause?.trim() && `Причина ссоры: ${setup.cause.trim()}.`,
+    setup.myView?.trim() && `Позиция пользователя: ${setup.myView.trim()}.`,
+    setup.theirView?.trim() && `Известная пользователю позиция партнёра: ${setup.theirView.trim()}.`,
+  ].filter(Boolean);
+  if (parts.length) seed.context = clean(`${parts.join(" ")} ${seed.context}`, 1500);
+  const history = (setup.before ?? "")
+    .split(/[.!?\n]+/)
+    .map((s) => s.trim())
+    .filter((s) => s.length > 3)
+    .slice(0, 6);
   return {
     scenario: buildScenario(seed, {
       tag: "Режим «Партнёр»",
-      setup: { mode: "partner", type: setup.type, reaction: setup.reaction, goal: setup.goal },
+      ...(setup.theirView?.trim() ? { counterpartGoal: clean(setup.theirView, 500) } : {}),
+      ...(history.length ? { memory: history.map((h) => clean(h, 300)) } : {}),
+      ...(setup.style ? { skillsFocus: [...conflictStyles[setup.style]] } : {}),
+      setup: {
+        mode: "partner",
+        type: setup.type,
+        reaction: setup.reaction,
+        goal: setup.goal,
+        ...(setup.fears?.trim() ? { fears: clean(setup.fears, 400) } : {}),
+        ...(setup.style ? { style: setup.style } : {}),
+      },
     }),
     branch: reaction.branch,
   };

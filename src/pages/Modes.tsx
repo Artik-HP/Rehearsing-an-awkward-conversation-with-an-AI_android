@@ -38,6 +38,7 @@ import {
   partnerScenario,
   partnerTypes,
   specialties,
+  conflictStyles,
 } from "../domain/modes";
 import type { BossSetup, DoctorSetup, FinanceSetup, PartnerSetup, RefusalSetup } from "../domain/modes";
 import { scenarios } from "../domain/engine";
@@ -172,6 +173,34 @@ function PartnerForm({ prefs, onStart }: { prefs: Preferences; onStart: (s: Scen
         <Select label="Ваша цель" value={setup.goal} options={partnerGoals} onChange={(v) => patch({ goal: v })} />
         <LevelSelect value={difficulty} onChange={setDifficulty} />
       </div>
+      <details className="tuning" open>
+        <summary>Симулятор конфликта: опишите ситуацию подробнее (необязательно)</summary>
+        <label>
+          Причина ссоры
+          <input maxLength={300} value={setup.cause ?? ""} onChange={(e) => patch({ cause: e.target.value })} placeholder="Например: я снова задержался на работе и не предупредил" />
+        </label>
+        <label>
+          Моя точка зрения
+          <input maxLength={300} value={setup.myView ?? ""} onChange={(e) => patch({ myView: e.target.value })} placeholder="Как вы видите ситуацию" />
+        </label>
+        <label>
+          Что известно о позиции партнёра
+          <input maxLength={300} value={setup.theirView ?? ""} onChange={(e) => patch({ theirView: e.target.value })} placeholder="Что партнёр говорил сам — не догадки" />
+        </label>
+        <label>
+          Что произошло до этого
+          <textarea rows={2} maxLength={600} value={setup.before ?? ""} onChange={(e) => patch({ before: e.target.value })} placeholder="Прошлые ссоры, обещания, договорённости — каждое отдельным предложением" />
+        </label>
+        <label>
+          Чего я опасаюсь в этом разговоре
+          <input maxLength={300} value={setup.fears ?? ""} onChange={(e) => patch({ fears: e.target.value })} placeholder="Например: что снова поссоримся" />
+        </label>
+        <Select label="Какой стиль общения тренирую" value={setup.style ?? "Не выбран"} options={["Не выбран", ...Object.keys(conflictStyles)]} onChange={(v) => patch({ style: (v === "Не выбран" ? undefined : v) as PartnerSetup["style"] })} />
+        <small>
+          Виртуальный партнёр строится по вашему описанию. Его реакции — несколько
+          возможных вариантов, а не прогноз поведения конкретного человека.
+        </small>
+      </details>
       <label>
         Ваши обстоятельства (необязательно)
         <textarea
