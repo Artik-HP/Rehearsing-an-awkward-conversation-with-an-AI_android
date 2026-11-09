@@ -10,7 +10,10 @@ import {
   X,
 } from "lucide-react";
 import type { Message, SimState } from "../../shared/types";
-import { describeLevel } from "../../shared/simulation";
+import { classifyReply, describeLevel } from "../../shared/simulation";
+import { skillLabels } from "../../shared/graph";
+import { mirrorHabits, turningPoints } from "../../shared/mirror";
+import type { MirrorHabit } from "../../shared/mirror";
 import { emotionalState, emotionLabels } from "../../shared/emotional-engine";
 import type { CharacterEmotion } from "../../shared/emotional-engine";
 import type { EvaluateOutput } from "../../shared/ai-schemas";
@@ -213,6 +216,12 @@ export function OutcomesPanel({
                 <small>Вы сказали</small>
                 {said ? `«${said.content}»` : "—"}
               </p>
+              {said && (
+                <p>
+                  <small>Стратегия по тексту</small>
+                  {skillLabels[classifyReply(said.content).primary]}
+                </p>
+              )}
               <p>
                 <small>Реакция</small>
                 {answer ? `«${answer.content}»` : "—"}
@@ -234,6 +243,88 @@ export function OutcomesPanel({
           );
         })}
       </div>
+    </section>
+  );
+}
+
+/* ------------------------------------------------------------------ */
+/* 3.0 §11: почему разговор развивался так                              */
+/* ------------------------------------------------------------------ */
+
+const signed = (v: number) => (v > 0 ? `+${v}` : String(v));
+export function WhyView({ messages, onRepeat }: { messages: Message[]; onRepeat?: (index: number) => void }) {
+  const points = turningPoints(messages);
+  if (!points.length) return null;
+  return (
+    <section className="why-view">
+      <h3>Почему разговор развивался так</h3>
+      <p className="muted">
+        Реплики, после которых условное состояние виртуального собеседника
+        изменилось сильнее всего. Это объяснение модели симуляции, а не
+        прогноз поведения реального человека.
+      </p>
+      <ol>
+        {points.map((p) => (
+          <li key={p.index}>
+            <q>{p.quote}</q>
+            {p.reply && <span> → «{p.reply}»</span>}
+            <small>
+              {" "}
+              (доверие {signed(p.trust)}, раздражение {signed(p.irritation)})
+            </small>
+            {onRepeat && (
+              <button className="button subtle" aria-label={`Повторить этот момент: ${p.quote.slice(0, 40)}`} onClick={() => onRepeat(p.index)}>
+                Повторить этот момент
+              </button>
+            )}
+          </li>
+        ))}
+      </ol>
+    </section>
+  );
+}
+
+/* ------------------------------------------------------------------ */
+/* 3.0 §13: «Честное зеркало»                                           */
+/* ------------------------------------------------------------------ */
+
+export function useMirror(messages: Message[]): MirrorHabit[] {
+  return mirrorHabits(messages);
+}
+export function MirrorView({ habits, onRepeat }: { habits: MirrorHabit[]; onRepeat?: (index: number) => void }) {
+  return (
+    <section className="mirror-view">
+      <h3>Честное зеркало</h3>
+      <p className="muted">
+        Наблюдения по вашим репликам в этой попытке — без диагнозов и оценок
+        личности. Признаки ищутся по словам и могут ошибаться: ирония, цитата
+        чужих слов, контекст. Ниже любой вывод можно оспорить.
+      </p>
+      {!habits.length && <p>Заметных привычек по этим признакам не найдено. Это не значит, что разговор был идеальным.</p>}
+      {habits.map((h) => (
+        <details key={h.id} className="note" open>
+          <summary>{h.title}</summary>
+          <p>{h.observation}</p>
+          <ul className="episode-list">
+            {h.examples.map((e) => (
+              <li key={e.index}>
+                <q>{e.quote}</q>
+                {onRepeat && (
+                  <button className="button subtle" aria-label={`Повторить с реплики: ${e.quote.slice(0, 40)}`} onClick={() => onRepeat(e.index)}>
+                    Повторить этот момент
+                  </button>
+                )}
+              </li>
+            ))}
+          </ul>
+          <p>
+            <strong>Что попробовать:</strong> {h.suggestion}
+          </p>
+          <p className="muted">
+            <strong>Как найдено:</strong> {h.method}
+          </p>
+        </details>
+      ))}
     </section>
   );
 }

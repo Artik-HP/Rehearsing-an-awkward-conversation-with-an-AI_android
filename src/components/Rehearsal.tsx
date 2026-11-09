@@ -100,7 +100,10 @@ import {
   CopyBlock,
   EvaluationView,
   MemoryPanel,
+  MirrorView,
   OutcomesPanel,
+  WhyView,
+  useMirror,
   ReportView,
   SafetyNotice,
   StatePanel,
@@ -241,6 +244,7 @@ export function Rehearsal({
   const request = useRef<AbortController | null>(null);
   const node = scenario.nodes[engine.nodeId] ?? scenario.nodes[scenario.start];
   const userTurns = messages.filter((m) => m.role === "user").length;
+  const mirror = useMirror(finished ? messages : []);
   const begun = userTurns > 0;
   const currentTurnRef = useRef(userTurns);
   currentTurnRef.current = userTurns;
@@ -710,7 +714,8 @@ export function Rehearsal({
       finalState: currentState,
       date: new Date().toISOString(),
     };
-    setTimelines((t) => [...t, snapshot].slice(-5));
+    // 3.0 §14: до десяти сравнимых веток одного разговора.
+    setTimelines((t) => [...t, snapshot].slice(-10));
     const kept = messages.slice(0, index);
     const restored = restoreMemory(kept, scenario.memory);
     setMemory(restored.facts);
@@ -1422,6 +1427,28 @@ export function Rehearsal({
                 предсказывает поведение реального человека.
               </p>
               <ReportView report={report} onSavePhrase={savePhrase} />
+              <WhyView
+                messages={messages}
+                onRepeat={initialAttempt ? undefined : repeat}
+              />
+              <MirrorView
+                habits={mirror}
+                onRepeat={initialAttempt ? undefined : repeat}
+              />
+              {mirror.length > 0 && (
+                <ReviewReflection
+                  key={mirror.map((h) => h.id).join()}
+                  title={scenario.title}
+                  allowSave={
+                    !prefs.privateMode && (!sensitive || sensitiveSaveConsent)
+                  }
+                  notify={notify}
+                  claims={mirror.map((h) => ({
+                    label: "Наблюдение «Честного зеркала»",
+                    text: `${h.title}: ${h.observation}`,
+                  }))}
+                />
+              )}
               <V3Debrief
                 scenario={scenario}
                 messages={messages}

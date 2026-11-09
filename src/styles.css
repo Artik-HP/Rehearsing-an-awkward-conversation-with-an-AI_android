@@ -2970,3 +2970,8 @@ footer {
 .quick-card .five-min { font-size: 48px; color: var(--green); }
 .quick-card .five-min > span { color: var(--green); }
 .preparation-modal .modal-close { position: sticky; top: 0; float: right; z-index: 2; background: var(--paper); }
+/* ===================== 3.0: зеркало и поворотные моменты ===================== */
+.why-view, .mirror-view { margin: 16px 0; display: grid; gap: 8px; }
+.why-view ol { padding-left: 18px; display: grid; gap: 8px; font-size: 13px; }
+.why-view li .button, .mirror-view li .button { margin-top: 4px; }
+.mirror-view details p { font-size: 13px; margin: 6px 0; }

@@ -347,7 +347,7 @@ test("ScenarioV3: первая авторская партия видна в к�
 }) => {
   await page.goto("/#catalog");
   await page.getByLabel("Поиск сценариев").fill("Отношения 3.0");
-  await expect(page.locator(".scenario-card")).toHaveCount(10);
+  await expect(page.locator(".scenario-card")).toHaveCount(15);
   await page
     .getByRole("heading", { name: "Отказаться заводить щенка прямо сейчас" })
     .click();
@@ -391,4 +391,20 @@ test("7.0: долгий ИИ-разговор не обрывается и по�
   expect(last.messages.length).toBeLessThanOrEqual(14);
   // Разговор продолжается: поле ввода доступно, тренировка не завершена автоматически.
   await expect(page.getByLabel("Своя реплика", { exact: true })).toBeEnabled();
+});
+
+test("3.0: «Честное зеркало» показывает привычку с цитатой и возвращает к моменту", async ({
+  page,
+}) => {
+  await page.goto("/");
+  await page.getByRole("button", { name: "Начать репетицию", exact: true }).click();
+  await page.getByLabel("Формат", { exact: true }).selectOption("offline");
+  await page.getByLabel("Своя реплика", { exact: true }).fill("Ты всегда просишь в последний момент, это невозможно.");
+  await page.getByRole("button", { name: "Отправить реплику", exact: true }).click();
+  await page.getByRole("button", { name: "Завершить и посмотреть разбор" }).click();
+  await expect(page.getByRole("heading", { name: "Честное зеркало" })).toBeVisible();
+  await expect(page.getByText("Категоричные обобщения").first()).toBeVisible();
+  await expect(page.getByText(/Как найдено:/).first()).toBeVisible();
+  await page.getByRole("button", { name: /^Повторить с реплики: Ты всегда просишь/ }).click();
+  await expect(page.getByLabel("Своя реплика", { exact: true })).toHaveValue(/Ты всегда просишь в последний момент/);
 });
