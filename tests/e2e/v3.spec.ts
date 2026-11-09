@@ -45,8 +45,8 @@ test("a repeated AI episode cannot remember facts from its discarded future", as
     .click();
   await send(page, "Другой вариант второй реплики.");
   await expect(page.getByText("Ответ 3", { exact: true })).toBeVisible();
-  expect(payloads[2].context.memory).toContain("Первая договорённость");
-  expect(payloads[2].context.memory).not.toContain(
+  expect(payloads[2].context.memory.join(" | ")).toContain("Первая договорённость");
+  expect(payloads[2].context.memory.join(" | ")).not.toContain(
     "Факт из отменённого продолжения",
   );
 });
@@ -161,8 +161,8 @@ test("scenario memory is opt-in, editable and used only for the same scenario", 
   await expect(
     page.getByText("Предлагаю пятницу.", { exact: true }),
   ).toBeVisible();
-  expect(payloads.at(-1).context.memory).toContain("Встреча в субботу");
-  expect(payloads.at(-1).context.memory).not.toContain("Встреча в пятницу");
+  expect(payloads.at(-1).context.memory.join(" | ")).toContain("Встреча в субботу");
+  expect(payloads.at(-1).context.memory.join(" | ")).not.toContain("Встреча в пятницу");
 });
 test("v2 database migrates without losing audio, notes, phrases or attempts", async ({
   page,
@@ -356,4 +356,39 @@ test("ScenarioV3: первая авторская партия видна в к�
   await expect(page.getByText(/Не соглашусь из жалости/)).toBeVisible();
   // Скрытая история про детскую собаку до разговора не раскрывается.
   await expect(page.getByText(/отдали при переезде/)).toHaveCount(0);
+});
+
+test("7.0: долгий ИИ-разговор не обрывается и помнит ранний отказ", async ({
+  page,
+}) => {
+  test.setTimeout(120_000);
+  const payloads: any[] = [];
+  await page.route("**/api/ai", async (route) => {
+    payloads.push(route.request().postDataJSON());
+    const n = payloads.length;
+    await route.fulfill({
+      json: {
+        text: `Ответ ${n}`,
+        data: {
+          reply: `Ответ ${n}`,
+          newFacts: n === 3 ? ["Собеседница отказалась от свидания в субботу"] : [],
+        },
+        model: "test/model",
+        chargedCost: 0,
+      },
+    });
+  });
+  await startAI(page);
+  for (let i = 1; i <= 30; i++) {
+    await send(page, i === 30 ? "Так что, в субботу встречаемся?" : `Реплика номер ${i} про работу и выходные.`);
+    await expect(page.getByText(`Ответ ${i}`, { exact: true })).toBeVisible();
+  }
+  const last = payloads.at(-1);
+  expect(last.context.length).toBe("open");
+  expect(last.context.turn).toBe(30);
+  expect(last.context.memory.join(" | ")).toMatch(/ход 3 · отказ/);
+  expect(last.context.summary).toMatch(/Ранее в разговоре/);
+  expect(last.messages.length).toBeLessThanOrEqual(14);
+  // Разговор продолжается: поле ввода доступно, тренировка не завершена автоматически.
+  await expect(page.getByLabel("Своя реплика", { exact: true })).toBeEnabled();
 });

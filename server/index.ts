@@ -1,4 +1,5 @@
 import "dotenv/config";
+import { DEFAULT_MODEL } from "../shared/types.js";
 import { createApp } from "./app.js";
 const host = process.env.HOST ?? "127.0.0.1";
 if (
@@ -14,7 +15,7 @@ const positive = (value: string | undefined, fallback: number) => {
 };
 createApp({
   apiKey: process.env.OPENROUTER_API_KEY,
-  model: process.env.OPENROUTER_MODEL,
+  model: process.env.OPENROUTER_MODEL || DEFAULT_MODEL,
   baseUrl: process.env.OPENROUTER_BASE_URL,
   origin: process.env.APP_ORIGIN,
   accessToken: process.env.APP_ACCESS_TOKEN,

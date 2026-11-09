@@ -1,4 +1,5 @@
 import { z } from "zod";
+import type { MemoryRecord } from "./long-memory.js";
 
 /* ------------------------------------------------------------------ */
 /* Категории и уровни                                                  */
@@ -66,7 +67,7 @@ export const messageSchema = z
   .strict();
 export type Message = z.infer<typeof messageSchema> & {
   /** Local branch snapshot: never sent as a user/assistant message to the provider. */
-  memorySnapshot?: { facts: string[]; twistCount: number };
+  memorySnapshot?: { facts: string[]; twistCount: number; records?: MemoryRecord[] };
   nodeId?: string;
   /** Состояние симуляции после этой реплики (только локально). */
   state?: SimState;
@@ -321,6 +322,9 @@ export type Branch = "auto" | Exclude<NodeKind, "opening" | "end" | "explain">;
 /* Контракт ИИ                                                         */
 /* ------------------------------------------------------------------ */
 
+/** Основная модель приложения (решение владельца, 2026-11-09). Пользователь может выбрать другую в настройках. */
+export const DEFAULT_MODEL = "anthropic/claude-haiku-5.5";
+
 export const aiModes = [
   "dialogue",
   "coach",
@@ -345,8 +349,13 @@ export const aiContextSchema = z
     memory: shortList(12).optional(),
     state: stateSchema.optional(),
     twistAllowed: z.boolean().optional(),
-    turn: z.number().int().min(0).max(100).optional(),
-    maxTurns: z.number().int().min(1).max(100).optional(),
+    // 7.0: долгие разговоры — номер хода больше не ограничен сотней.
+    turn: z.number().int().min(0).max(5000).optional(),
+    maxTurns: z.number().int().min(1).max(1000).optional(),
+    /** Резюме ранней части разговора, не попавшей в окно последних реплик. */
+    summary: z.string().max(1500).optional(),
+    /** Желаемая длина разговора; open — без лимита по числу реплик. */
+    length: z.enum(["short", "normal", "deep", "long", "open"]).optional(),
     setup: z
       .record(z.string().max(40), z.string().max(600))
       .refine((v) => Object.keys(v).length <= 14, "Слишком много полей")

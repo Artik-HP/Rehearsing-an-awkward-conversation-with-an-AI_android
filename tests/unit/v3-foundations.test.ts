@@ -38,11 +38,11 @@ describe("branch memory", () => {
         memorySnapshot: { facts: ["Встреча в субботу"], twistCount: 1 },
       },
     ];
-    expect(restoreMemory(original.slice(0, 3))).toEqual({
-      facts: ["Встреча в пятницу"],
-      twistCount: 0,
-    });
-    expect(restoreMemory(original.slice(0, 1), ["Начальная сцена"])).toEqual({
+    const early = restoreMemory(original.slice(0, 3));
+    expect(early).toMatchObject({ facts: ["Встреча в пятницу"], twistCount: 0 });
+    // 7.0: типизированные записи тоже не несут факты из отменённого будущего.
+    expect(early.records.map((r) => r.content)).toEqual(["Встреча в пятницу"]);
+    expect(restoreMemory(original.slice(0, 1), ["Начальная сцена"])).toMatchObject({
       facts: ["Начальная сцена"],
       twistCount: 0,
     });

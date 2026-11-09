@@ -1,9 +1,13 @@
 import type { Message } from "./types.js";
+import { addMemory } from "./long-memory.js";
+import type { MemoryRecord } from "./long-memory.js";
 
 /** Snapshot belongs to one fictional conversation branch, never to a user personality profile. */
 export interface MemorySnapshot {
   facts: string[];
   twistCount: number;
+  /** 7.0: типизированные записи долгой памяти (старые попытки их не содержат). */
+  records: MemoryRecord[];
 }
 export function normalizeMemory(values: readonly string[], max = 12): string[] {
   return [
@@ -21,13 +25,16 @@ export function restoreMemory(
     const snapshot = messages[index].memorySnapshot;
     if (snapshot)
       return {
-        facts: normalizeMemory(snapshot.facts),
+        facts: normalizeMemory(snapshot.facts, 60),
         twistCount: snapshot.twistCount,
+        records: snapshot.records ?? addMemory([], snapshot.facts, 0),
       };
   }
+  const facts = normalizeMemory(initial, 60);
   return {
-    facts: normalizeMemory(initial),
+    facts,
     twistCount: messages.filter((message) => message.twist).length,
+    records: addMemory([], facts, 0),
   };
 }
 /** Keep whole recent messages and the first user statement when possible. Never silently truncate the latest reply. */

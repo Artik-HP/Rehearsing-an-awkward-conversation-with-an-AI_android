@@ -1,4 +1,5 @@
 import type { AIRequest, AIResult, ModelInfo } from "../../shared/types";
+import { DEFAULT_MODEL } from "../../shared/types";
 import { createGateway } from "../../shared/gateway";
 import { isAndroid, native } from "./native";
 import { nativeFetch } from "./native-fetch";
@@ -74,7 +75,7 @@ export const ai = {
     isAndroid
       ? {
           ...(await native.keyStatus()),
-          model: "openai/gpt-6.1-sol",
+          model: DEFAULT_MODEL,
           maxRequestUsd: 0.05,
           dailyBudgetUsd: 1,
         }
@@ -97,7 +98,7 @@ export const ai = {
     return nativeGateway.complete(
       body,
       "native-keystore",
-      "openai/gpt-6.1-sol",
+      DEFAULT_MODEL,
       signal,
     );
   },

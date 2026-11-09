@@ -23,11 +23,11 @@ import { qualities } from "../lib/audio";
 
 /** Модели, на которых все ИИ-модули прошли живой прогон (scripts/live-ai-v2.ts). */
 export const verifiedModels = [
-  { id: "openai/gpt-6.1-sol", label: "GPT-6.1-sol · по умолчанию" },
   {
     id: "anthropic/claude-haiku-5.5",
-    label: "Claude Haiku 5.5 · дешевле всех",
+    label: "Claude Haiku 5.5 · основная модель",
   },
+  { id: "openai/gpt-6.1-sol", label: "GPT-6.1-sol · может быть недоступна в регионе" },
   { id: "google/gemini-3.8-flash", label: "Gemini 3.8 Flash" },
 ];
 export function Settings({
@@ -244,7 +244,7 @@ export function Settings({
                 Поиск в каталоге
                 <input
                   value={search}
-                  placeholder="Например, gpt-6.1-sol"
+                  placeholder="Например, anthropic/claude-haiku-5.5"
                   onChange={(e) => setSearch(e.target.value)}
                 />
               </label>

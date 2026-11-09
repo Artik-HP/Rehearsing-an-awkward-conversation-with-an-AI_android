@@ -79,6 +79,16 @@ import {
   restoreMemory,
 } from "../../shared/conversation-memory";
 import {
+  addMemory,
+  conversationLengthInfo,
+  conversationLengths,
+  earlySummary,
+  formatMemory,
+  retrieveMemory,
+  syncRecords,
+} from "../../shared/long-memory";
+import type { ConversationLength, MemoryRecord } from "../../shared/long-memory";
+import {
   conversationSafety,
   sensitiveContext,
 } from "../../shared/conversation-safety";
@@ -197,6 +207,13 @@ export function Rehearsal({
       initialAttempt?.memory ??
       restoreMemory(resume ?? [], scenario.memory).facts,
   );
+  /** 7.0: типизированная долгая память; memory — её редактируемое текстовое представление. */
+  const [records, setRecords] = useState<MemoryRecord[]>(() =>
+    initialAttempt
+      ? addMemory([], initialAttempt.memory ?? [], 0)
+      : restoreMemory(resume ?? [], scenario.memory).records,
+  );
+  const [length, setLength] = useState<ConversationLength>("open");
   const [rememberScenario, setRememberScenario] = useState(false);
   const [timelines, setTimelines] = useState<Timeline[]>(
     initialAttempt?.branches ?? [],
@@ -253,10 +270,15 @@ export function Rehearsal({
             ...saved.facts,
           ]);
           setMemory(facts);
+          const restoredRecords = addMemory([], facts, 0);
+          setRecords(restoredRecords);
           setMessages((previous) =>
             previous.map((message, index) =>
               index === 0
-                ? { ...message, memorySnapshot: { facts, twistCount: 0 } }
+                ? {
+                    ...message,
+                    memorySnapshot: { facts, twistCount: 0, records: restoredRecords },
+                  }
                 : message,
             ),
           );
@@ -566,11 +588,21 @@ export function Rehearsal({
             role: scenario.role,
             counterpartGoal: characterFor(scenario, persona).currentGoal,
             hiddenInterests: scenario.hiddenInterests,
-            memory: memory.slice(-12),
+            // 7.0: не последние 12 строк, а отобранные по теме и закреплённые записи.
+            memory: retrieveMemory(
+              records,
+              `${trimmed} ${messages.at(-1)?.content ?? ""}`,
+            ).map(formatMemory),
+            ...(next.length > 12
+              ? { summary: earlySummary(next, next.length - 12, records) }
+              : {}),
             state: currentState,
             twistAllowed,
             turn,
-            maxTurns: profile.maxTurns,
+            length,
+            ...(length === "open"
+              ? {}
+              : { maxTurns: conversationLengthInfo[length].userTurns }),
             medical,
             ...(scenario.setup
               ? {
@@ -592,10 +624,12 @@ export function Rehearsal({
         setDifficulty(adaptiveDifficulty(sim, turn, difficulty));
       const twist = data?.twist ? `Поворот: ${data.twist.reason}` : undefined;
       if (twist) setTwistCount((n) => n + 1);
-      const nextMemory = normalizeMemory([
-        ...memory,
-        ...(data?.newFacts ?? []),
-      ]);
+      const nextRecords = addMemory(records, data?.newFacts ?? [], turn);
+      setRecords(nextRecords);
+      const nextMemory = normalizeMemory(
+        [...memory, ...(data?.newFacts ?? [])],
+        60,
+      );
       const nextTwistCount = twistCount + (twist ? 1 : 0);
       setMemory(nextMemory);
       if (data?.safety) setSafety(true);
@@ -608,7 +642,11 @@ export function Rehearsal({
           role: "assistant",
           content: result.text,
           state: sim,
-          memorySnapshot: { facts: nextMemory, twistCount: nextTwistCount },
+          memorySnapshot: {
+            facts: nextMemory,
+            twistCount: nextTwistCount,
+            records: nextRecords,
+          },
           ...(twist ? { twist } : {}),
         },
       ]);
@@ -636,13 +674,18 @@ export function Rehearsal({
   function editMemory(values: string[]) {
     // Редактирование относится к текущему моменту, а не к предшествующим веткам.
     setMemory(values);
+    const synced = syncRecords(records, values, userTurns);
+    setRecords(synced);
     setMessages((previous) => {
       const index = previous
         .map((message) => message.role)
         .lastIndexOf("assistant");
       return previous.map((message, i) =>
         i === index
-          ? { ...message, memorySnapshot: { facts: values, twistCount } }
+          ? {
+              ...message,
+              memorySnapshot: { facts: values, twistCount, records: synced },
+            }
           : message,
       );
     });
@@ -671,6 +714,7 @@ export function Rehearsal({
     const kept = messages.slice(0, index);
     const restored = restoreMemory(kept, scenario.memory);
     setMemory(restored.facts);
+    setRecords(restored.records);
     setTwistCount(restored.twistCount);
     setSafety(false);
     setMessages(kept);
@@ -914,6 +958,29 @@ export function Rehearsal({
                 </select>
                 <small>{profile.description}</small>
               </label>
+              {mode === "ai" && (
+                <label>
+                  Длина разговора
+                  <select
+                    aria-label="Длина разговора"
+                    value={length}
+                    onChange={(e) =>
+                      setLength(e.target.value as ConversationLength)
+                    }
+                  >
+                    {conversationLengths.map((value) => (
+                      <option key={value} value={value}>
+                        {conversationLengthInfo[value].label}
+                      </option>
+                    ))}
+                  </select>
+                  <small>
+                    {conversationLengthInfo[length].hint}. Важные отказы,
+                    обещания и договорённости сохраняются в памяти даже
+                    через сотни реплик.
+                  </small>
+                </label>
+              )}
               <label>
                 Характер собеседника
                 <select
@@ -993,8 +1060,9 @@ export function Rehearsal({
                 <strong>Облачная обработка текста</strong>
                 <p>
                   Последние реплики и начальная позиция этой попытки (до 14
-                  сообщений), описание ситуации, цель, характер собеседника, его
-                  условное состояние и память сценария будут переданы OpenRouter
+                  сообщений), краткое резюме более ранней части, до 12 заметок
+                  памяти, описание ситуации, цель, характер собеседника и его
+                  условное состояние будут переданы OpenRouter
                   и провайдеру модели. Аудио и голосовые записи остаются на
                   устройстве.
                   {medical ||
