@@ -51,11 +51,50 @@ export function stems(text: string): Set<string> {
       .map((w) => w.slice(0, 5)),
   );
 }
+/**
+ * 7.0: небольшие смысловые группы поверх сравнения слов. Живой прогон 2026-11-09:
+ * вопрос «что мне нельзя поесть?» не находил «аллергия на рыбу» — общих слов нет.
+ * Группа добавляется как служебная метка «#…», если основа слова начинается с корня.
+ */
+const concepts: Record<string, string[]> = {
+  "#еда": ["поес", "поку" /* покушать */, "ужин", "обед", "завтрак", "кафе", "рест", "кухн", "блюд", "рыб", "мяс", "мореп", "аллер", "вегет", "сладк", "пицц", "суши", "проду", "голод", "готов", "ест", "ем "],
+  "#здоровье": ["аллер", "болез", "боле", "болит", "врач", "лекар", "здоро", "табле", "давле", "астм", "самоч"],
+  "#время": ["когда", "время", "утро", "утром", "вечер", "суббо", "воскр", "понед", "вторн", "среда", "среду", "четве", "пятни", "сегод", "завтр", "недел", "месяц", "часов", "минут", "сколь"],
+  "#место": ["кафе", "парк", "город", "дома", "улиц", "метро", "район", "набер", "адрес", "встре"],
+  "#деньги": ["деньг", "денег", "долг", "рубл", "плат", "цена", "стоит", "зарпл", "креди", "бюдже", "тыся"],
+  "#семья": ["мама", "маме", "папа", "мать", "отец", "брат", "сестр", "семь", "родит", "бабуш", "дедуш", "ребен", "дочь"],
+  "#работа": ["работ", "начал", "проек", "офис", "созво", "колле", "зарпл", "дедла"],
+};
+function withConcepts(s: Set<string>): Set<string> {
+  const out = new Set(s);
+  for (const [tag, roots] of Object.entries(concepts)) if ([...s].some((w) => roots.some((r) => w.startsWith(r.trim())))) out.add(tag);
+  return out;
+}
 const overlap = (a: Set<string>, b: Set<string>) => {
   let n = 0;
   for (const w of a) if (b.has(w)) n++;
   return n;
 };
+/** Основы слов, стоящих сразу после «не»/«никогда»/«нет»: «не любит» → «любит». */
+function negatedStems(text: string): Set<string> {
+  const words = norm(text).split(/[^a-zа-я0-9]+/).filter(Boolean);
+  const out = new Set<string>();
+  words.forEach((w, i) => {
+    if ((w === "не" || w === "никогда" || w === "нет") && words[i + 1] && words[i + 1].length >= 3) out.add(words[i + 1].slice(0, 5));
+  });
+  return out;
+}
+/** Противоречат, если одно и то же утверждается в одной записи и отрицается в другой. */
+export function contradicts(a: string, b: string): boolean {
+  const na = negatedStems(a);
+  const nb = negatedStems(b);
+  const sa = stems(a);
+  const sb = stems(b);
+  const pa = new Set([...sa].filter((w) => !na.has(w)));
+  const pb = new Set([...sb].filter((w) => !nb.has(w)));
+  const flipped = [...na].some((w) => pb.has(w) && !nb.has(w)) || [...nb].some((w) => pa.has(w) && !na.has(w));
+  return flipped && overlap(sa, sb) >= 2;
+}
 const negated = (text: string) => /(^|[\s,.;:—-])(не|нет|никогда|ни за что|отказ\p{L}*|против)(?=[\s,.;:!?…]|$)/iu.test(norm(text));
 
 export function classifyOwner(text: string): MemoryOwner {
@@ -67,8 +106,10 @@ export function classifyOwner(text: string): MemoryOwner {
 }
 export function classifyKind(text: string): MemoryKind {
   const t = norm(text);
+  // 7.0: ограничения здоровья и питания закрепляются как граница.
+  if (/аллерг|не ем|не ест|не пью|не пьет|нельзя (есть|пить)|непереносим|вегетариан/.test(t)) return "boundary";
   if (/отказ|не хоч|не готов|не соглас|не пойд|не будет встреч|против/.test(t)) return "refusal";
-  if (/границ|просит не|прошу не|не надо|не трогать|не звонить|не готова обсуждать/.test(t)) return "boundary";
+  if (/границ|проси[а-я]* (пока |больше |сейчас )?не |прошу (пока |больше )?не |без свидан|не надо|не трогать|не звонить|не готова обсуждать/.test(t)) return "boundary";
   if (/обеща|перезвон|верн[её]т|пришл[её]т|напиш[её]т/.test(t)) return "promise";
   if (/договорил|соглас|решили|условились/.test(t)) return "agreement";
   if (/не любит|любит|нравит|предпочита|обожа|не переносит|терпеть не может/.test(t)) return "preference";
@@ -106,11 +147,9 @@ export function addMemory(records: readonly MemoryRecord[], candidates: readonly
     const owner = classifyOwner(content);
     const kind = classifyKind(content);
     const record: MemoryRecord = { id: `m${turn}-${out.length}`, kind, owner, content, turn, status: isAssumption(content) ? "assumption" : "active" };
-    const topic = stems(content);
     for (const old of out) {
       if (old.owner !== owner && old.owner !== "unknown" && owner !== "unknown") continue;
-      const shared = overlap(stems(old.content), topic);
-      if (shared >= 2 && negated(old.content) !== negated(content) && similar(old.content, content) >= 0.5) {
+      if (contradicts(old.content, content)) {
         old.status = "disputed";
         record.status = "disputed";
       }
@@ -138,12 +177,12 @@ export function retrieveMemory(
   /** Последняя реплика пользователя: её слова весят вдвое больше (живой прогон 2026-11-09). */
   userText = query,
 ): MemoryRecord[] {
-  const q = stems(query);
-  const u = stems(userText);
+  const q = withConcepts(stems(query));
+  const u = withConcepts(stems(userText));
   const aboutUser = /(^|[\s,.!?])(я|мне|меня|мой|моя|мою|мои|у меня)(?=[\s,.!?…]|$)/iu.test(userText);
   const asksTime = /(во сколько|когда|какого числа|сколько|в какое время|до скольки)/i.test(userText);
   const score = (r: MemoryRecord) => {
-    const s = stems(r.content);
+    const s = withConcepts(stems(r.content));
     let v = overlap(s, q) + overlap(s, u);
     if (v > 0 && aboutUser && r.owner === "user") v += 1.5;
     if (asksTime && /\d/.test(r.content)) v += 1.5;
@@ -164,7 +203,7 @@ export function retrieveMemory(
   take(byRecent.filter((r) => r.status === "disputed"), 2);
   // Закреплённые, относящиеся к теме, — в первую очередь.
   const pinnedList = byRecent.filter((r) => pinned.has(r.kind));
-  take(pinnedList.filter((r) => overlap(stems(r.content), q) > 0), 4);
+  take(pinnedList.filter((r) => overlap(withConcepts(stems(r.content)), q) > 0), 4);
   take(pinnedList, 4);
   const scored = byRecent
     .map((r) => ({ r, s: score(r) }))

@@ -1,4 +1,6 @@
-# Архитектура · 3.0.0-alpha.2
+# Архитектура · 7.0.0
+
+Дополнение 7.0: долгий контекст и память — `shared/long-memory.ts`, `shared/conversation-memory.ts`, журнал событий `shared/event-log.ts`, метрика речи `shared/speech-variety.ts` ([LONG_CONTEXT_ENGINE.md](LONG_CONTEXT_ENGINE.md), [MEMORY_ARCHITECTURE.md](MEMORY_ARCHITECTURE.md)). Версия программы — `src/lib/app-version.ts` (встраивается Vite из `package.json`; Android читает тот же файл в `android/app/build.gradle`). Новых хранилищ IndexedDB и миграций нет.
 
 Дополнение alpha.2: QuickPreparation + domain/preparation.ts собирают локальный план и создают персональную репетицию без автоматической записи. PerspectiveView выводит отдельный ответ perspective из общего шлюза; shared/perspective-evidence.ts сверяет точную цитату с ролью говорящего. ReviewReflection хранит раздельные черновики комментариев по выводам и сохраняет их в существующий store notes лишь по действию пользователя. Новых хранилищ и миграций нет. Категория «Финансы и долги» добавлена в конец массива категорий; библиотека содержит 201 встроенный сценарий / 19 V3.
 

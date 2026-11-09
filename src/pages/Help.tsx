@@ -1,5 +1,6 @@
 import { useEffect, useState } from "react";
 import { guide } from "../help/entries";
+import { versionLabel } from "../lib/app-version";
 import type { GuideId } from "../help/entries";
 
 /** 5.1 §11, §13: справка и руководство внутри приложения с кнопкой «Объясни проще». */
@@ -22,6 +23,7 @@ export function Help({ focus, onOnboarding }: { focus?: string; onOnboarding: ()
           <span className="eyebrow">ПОНЯТНО И БЕЗ ТЕРМИНОВ</span>
           <h1>Справка и руководство</h1>
           <p>Что нажимать, что произойдёт и что делать, если что-то не работает.</p>
+          <p className="micro-copy">{versionLabel(true)}</p>
         </div>
       </div>
       <nav className="quick-links" aria-label="Разделы справки">

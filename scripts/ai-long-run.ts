@@ -13,14 +13,21 @@ import { conversationWindow } from "../shared/conversation-memory";
 import { speechVariety } from "../shared/speech-variety";
 import { aiRequestSchema, DEFAULT_MODEL } from "../shared/types";
 import type { Message } from "../shared/types";
-import { scenarios } from "../src/domain/engine";
+import { makeCustomScenario } from "../src/domain/engine";
 
 const key = process.env.OPENROUTER_API_KEY ?? "";
 if (!key) throw new Error("В .env нет OPENROUTER_API_KEY");
 const model = process.env.OPENROUTER_BENCH_MODEL || DEFAULT_MODEL;
 const total = Number(process.argv[2] ?? 60);
 const gateway = createGateway({ baseUrl: process.env.OPENROUTER_BASE_URL, maxRequestUsd: 0.05, dailyBudgetUsd: 1 });
-const scenario = scenarios.find((s) => s.id === "dating-v3-coffee-shop")!;
+// Сцена, где разговор на 60+ реплик естествен: никто не торопится уйти.
+const scenario = makeCustomScenario(
+  "Второе свидание: вечерняя прогулка",
+  "Второе свидание с девушкой, с которой познакомились в кофейне. Тёплый вечер, долгая прогулка по набережной, оба никуда не спешат. Она — иллюстратор детских книг, самостоятельный человек со своими взглядами; интерес к пользователю есть, но не гарантирован, она может не соглашаться и отказывать.",
+  "Узнать друг друга лучше, без спешки и давления.",
+  "Девушка на втором свидании",
+  "outgoing",
+);
 const small = [
   "Я, кстати, тоже часто тут работаю по утрам.",
   "А что ты обычно рисуешь, кроме детских книжек?",

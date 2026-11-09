@@ -1,4 +1,5 @@
 import { test, expect } from "@playwright/test";
+import { readFileSync } from "node:fs";
 
 test("5.1: свой разговор за минуту — пять полей и сразу диалог", async ({ page }) => {
   await page.goto("/");
@@ -74,4 +75,14 @@ test("6.0: собеседование без диплома — форма и р
   await expect(page.getByText(/без профильного образования/).first()).toBeVisible();
   expect(payloads[0].context.setup.mode).toBe("interview");
   expect(payloads[0].situation).toMatch(/HR-рекрутер/);
+});
+
+test("7.0: версия программы видна в настройках, справке и на главной", async ({ page }) => {
+  const version = (JSON.parse(readFileSync("package.json", "utf8")) as { version: string }).version;
+  await page.goto("/#settings");
+  await expect(page.getByTestId("app-version")).toHaveText(version);
+  await page.goto("/#help");
+  await expect(page.getByText(new RegExp(`Версия ${version.replace(/\./g, "\.")} · сборка`))).toBeVisible();
+  await page.goto("/");
+  await expect(page.locator("footer .app-version")).toHaveText(`Версия ${version}`);
 });

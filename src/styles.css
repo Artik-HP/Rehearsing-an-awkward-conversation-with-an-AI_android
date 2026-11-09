@@ -1011,6 +1011,10 @@ footer {
 footer > span {
   margin-left: auto;
 }
+footer > span.app-version {
+  margin-left: 12px;
+  white-space: nowrap;
+}
 .page-heading {
   display: flex;
   align-items: center;

@@ -1,5 +1,13 @@
 apply plugin: 'com.android.application'
 
+// Версия приложения берётся из package.json — тот же номер видит интерфейс.
+def appVersion = new groovy.json.JsonSlurper().parse(file('../../package.json')).version as String
+// versionCode только растёт: 7.0.0 → 70000, 7.1.2 → 70102.
+def appVersionCode = { String v ->
+    def p = v.tokenize('-')[0].tokenize('.').collect { it as int }
+    p[0] * 10000 + p[1] * 100 + p[2]
+}(appVersion)
+
 android {
     namespace = "com.artik.rehearsal"
     compileSdk = rootProject.ext.compileSdkVersion
@@ -7,8 +15,8 @@ android {
         applicationId "com.artik.rehearsal"
         minSdkVersion rootProject.ext.minSdkVersion
         targetSdkVersion rootProject.ext.targetSdkVersion
-        versionCode 6
-        versionName "3.0.0-alpha.2"
+        versionCode appVersionCode
+        versionName appVersion
         testInstrumentationRunner "androidx.test.runner.AndroidJUnitRunner"
         aaptOptions {
              // Files and dirs to omit from the packaged assets dir, modified to accommodate modern web apps.

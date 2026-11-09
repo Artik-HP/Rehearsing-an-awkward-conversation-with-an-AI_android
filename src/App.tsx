@@ -70,6 +70,7 @@ import { CreateConversation } from "./pages/CreateConversation";
 import { Help } from "./pages/Help";
 import { JobInterview } from "./pages/JobInterview";
 import { Onboarding, shouldShowOnboarding } from "./components/Onboarding";
+import { versionLabel } from "./lib/app-version";
 import { openGuide } from "./components/HelpTip";
 
 type Page =
@@ -810,6 +811,7 @@ export default function App() {
               <footer>
                 <ShieldCheck size={14} /> Ваши слова принадлежат вам.
                 <span>Репетиция — пространство для практики.</span>
+                <span className="app-version">{versionLabel()}</span>
               </footer>
             </>
           )}
@@ -885,6 +887,13 @@ export default function App() {
                           if (confirm("Удалить собственный сценарий?"))
                             void storage
                               .remove("scenarios", scenario.id)
+                              .then(() => {
+                                // 7.0 §28 тест 8: вместе со сценарием уходит и его незавершённый черновик с памятью.
+                                if (loadDraft()?.scenario.id === scenario.id) {
+                                  clearDraft();
+                                  setDraft(undefined);
+                                }
+                              })
                               .then(refresh)
                               .catch(() =>
                                 notify("Не удалось удалить сценарий."),

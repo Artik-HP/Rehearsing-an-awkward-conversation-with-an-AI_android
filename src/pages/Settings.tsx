@@ -42,6 +42,7 @@ function DiagnosticsPanel() {
   );
 }
 import { qualities } from "../lib/audio";
+import { APP_BUILD, APP_VERSION } from "../lib/app-version";
 
 /** Модели, на которых все ИИ-модули прошли живой прогон (scripts/live-ai-v2.ts). */
 export const verifiedModels = [
@@ -564,6 +565,14 @@ export function Settings({
               При запуске приложение удалит попытки и записи старше выбранного
               срока. Восстановить их будет нельзя. «Бессрочно» ничего не удаляет.
             </small>
+          </section>
+          <section className="settings-group" aria-label="О программе">
+            <h3>О программе</h3>
+            <p className="micro-copy">
+              Версия <strong data-testid="app-version">{APP_VERSION}</strong>
+              {APP_BUILD ? <> · сборка {APP_BUILD}</> : null}
+            </p>
+            <small>Назовите этот номер, если сообщаете об ошибке.</small>
           </section>
           <DiagnosticsPanel />
           <MemorySettings
