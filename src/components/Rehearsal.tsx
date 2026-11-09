@@ -607,6 +607,8 @@ export function Rehearsal({
             memory: retrieveMemory(
               records,
               `${trimmed} ${messages.at(-1)?.content ?? ""}`,
+              12,
+              trimmed,
             ).map(formatMemory),
             ...(next.length > 12
               ? { summary: earlySummary(next, next.length - 12, records) }

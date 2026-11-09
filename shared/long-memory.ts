@@ -123,8 +123,25 @@ export function addMemory(records: readonly MemoryRecord[], candidates: readonly
  * (отказы, границы, обещания, договорённости — свежие первыми) и затем записи,
  * близкие по теме к последним репликам. Порядок в ответе — хронологический.
  */
-export function retrieveMemory(records: readonly MemoryRecord[], query: string, limit = 12): MemoryRecord[] {
+export function retrieveMemory(
+  records: readonly MemoryRecord[],
+  query: string,
+  limit = 12,
+  /** Последняя реплика пользователя: её слова весят вдвое больше (живой прогон 2026-11-09). */
+  userText = query,
+): MemoryRecord[] {
   const q = stems(query);
+  const u = stems(userText);
+  const aboutUser = /(^|[\s,.!?])(я|мне|меня|мой|моя|мою|мои|у меня)(?=[\s,.!?…]|$)/iu.test(userText);
+  const asksTime = /(во сколько|когда|какого числа|сколько|в какое время|до скольки)/i.test(userText);
+  const score = (r: MemoryRecord) => {
+    const s = stems(r.content);
+    let v = overlap(s, q) + overlap(s, u);
+    if (v > 0 && aboutUser && r.owner === "user") v += 1.5;
+    if (asksTime && /\d/.test(r.content)) v += 1.5;
+    if (r.owner === "user") v += 0.25;
+    return v;
+  };
   const chosen = new Map<string, MemoryRecord>();
   const take = (list: MemoryRecord[], max: number) => {
     for (const r of list) {
@@ -142,11 +159,11 @@ export function retrieveMemory(records: readonly MemoryRecord[], query: string, 
   take(pinnedList.filter((r) => overlap(stems(r.content), q) > 0), 4);
   take(pinnedList, 4);
   const scored = byRecent
-    .map((r) => ({ r, s: overlap(stems(r.content), q) }))
+    .map((r) => ({ r, s: score(r) }))
     .filter((x) => x.s > 0)
     .sort((a, b) => b.s - a.s || b.r.turn - a.r.turn)
     .map((x) => x.r);
-  take(scored, limit);
+  take(scored.filter((r) => score(r) >= 1), limit);
   take(byRecent, limit);
   return [...chosen.values()].sort((a, b) => a.turn - b.turn);
 }

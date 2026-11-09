@@ -265,7 +265,7 @@ test("v2 database migrates without losing audio, notes, phrases or attempts", as
     audioBytes: 4,
   });
 });
-test("seven training modes and twenty-five actual profiles are available", async ({
+test("seven training modes and forty actual profiles are available", async ({
   page,
 }) => {
   await page.goto("/");
@@ -277,7 +277,7 @@ test("seven training modes and twenty-five actual profiles are available", async
   ).toHaveCount(7);
   await expect(
     page.getByLabel("Характер собеседника", { exact: true }).locator("option"),
-  ).toHaveCount(25);
+  ).toHaveCount(40);
   await page.getByLabel("Сложность", { exact: true }).selectOption("expert");
   await expect(page.locator(".reply-choices button")).toHaveCount(0);
 });
