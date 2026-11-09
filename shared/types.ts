@@ -200,6 +200,22 @@ export const personaIds = [
   "time-pressed-doctor",
   "direct-colleague",
   "accountable-partner",
+  /* 4.0 §5: ещё 15 профилей — только в конце, прежние ID не меняются. */
+  "argumentative",
+  "stubborn",
+  "distrustful",
+  "anxious",
+  "shy",
+  "outgoing",
+  "playful",
+  "busy-uninterested",
+  "hr-recruiter",
+  "tech-interviewer",
+  "small-business-owner",
+  "supportive-boss",
+  "pushy-relative",
+  "elderly-parent",
+  "fairness-seeker",
 ] as const;
 export type PersonaId = (typeof personaIds)[number];
 export const twistTypes = [

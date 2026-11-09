@@ -257,6 +257,141 @@ personas.push(
     sensitivity: { empathy: 1.2, question: 1.3, harsh: 1.5 },
     bias: { warm: 18, partial: 20, hidden: 10 },
   },
+  {
+    id: "argumentative",
+    label: "Любит спорить",
+    behavior:
+      "оспаривает почти каждое утверждение и проверяет логику; уважает собеседника, который спокойно держит позицию с аргументами",
+    baseline: { certainty: 70, interest: 60, irritation: 25 },
+    sensitivity: { clear: 1.3, explain: 1.2, concede: 0.6, harsh: 1.3 },
+    bias: { objection: 22, doubt: 14, clarify: 8, calm: -10 },
+  },
+  {
+    id: "stubborn",
+    label: "Упрямый",
+    behavior:
+      "держится за своё решение и меняет его только при новых фактах или реальном компромиссе, на эмоции почти не реагирует",
+    baseline: { certainty: 80, openness: 35 },
+    sensitivity: { empathy: 0.7, compromise: 1.4, clear: 1.2, harsh: 1.2 },
+    bias: { pressure: 15, ultimatum: 10, partial: -6, calm: -12 },
+  },
+  {
+    id: "distrustful",
+    label: "Недоверчивый",
+    behavior:
+      "сомневается в словах и мотивах, просит доказательства и примеры, доверие растёт медленно и падает быстро",
+    baseline: { trust: 30, threat: 45, certainty: 55 },
+    sensitivity: { clear: 1.2, explain: 1.2, question: 1.1, harsh: 1.7, empathy: 0.8 },
+    bias: { doubt: 20, clarify: 12, memory: 8, warm: -8 },
+  },
+  {
+    id: "anxious",
+    label: "Тревожный",
+    behavior:
+      "боится ошибиться и испортить отношения, задаёт уточняющие вопросы, на давление реагирует замыканием, на спокойствие — облегчением",
+    baseline: { threat: 55, trust: 45, certainty: 35 },
+    sensitivity: { harsh: 1.8, pause: 1.4, empathy: 1.4, boundary: 1.2 },
+    bias: { withdraw: 14, clarify: 12, guilt: 6, warm: 6 },
+  },
+  {
+    id: "shy",
+    label: "Застенчивый",
+    behavior:
+      "отвечает коротко и осторожно, редко начинает сам; это не означает отсутствия интереса — раскрывается от искренних вопросов без нажима",
+    baseline: { engagement: 40, threat: 40, interest: 50 },
+    sensitivity: { question: 1.4, empathy: 1.3, harsh: 1.7, clear: 1.1 },
+    bias: { withdraw: 10, clarify: 6, hidden: 8, escalate: -15 },
+  },
+  {
+    id: "outgoing",
+    label: "Общительный",
+    behavior:
+      "легко поддерживает разговор, шутит, задаёт встречные вопросы; при этом имеет свои планы и может вежливо отказать",
+    baseline: { engagement: 80, interest: 65, trust: 55 },
+    sensitivity: { question: 1.2, empathy: 1.1, harsh: 1.3 },
+    bias: { clarify: 10, warm: 8, deflect: 4 },
+  },
+  {
+    id: "playful",
+    label: "С юмором",
+    behavior:
+      "отвечает с иронией и шутками, проверяет собеседника на лёгкость, не любит излишнюю серьёзность и давление",
+    baseline: { engagement: 70, interest: 60, irritation: 15 },
+    sensitivity: { harsh: 1.4, explain: 0.8, question: 1.2 },
+    bias: { deflect: 12, clarify: 8, warm: 6 },
+  },
+  {
+    id: "busy-uninterested",
+    label: "Занят и не очень заинтересован",
+    behavior:
+      "живёт своей жизнью, не видит пользователя центром своих планов; отвечает вежливо, но кратко, интерес нужно вызвать, а не требовать",
+    baseline: { engagement: 35, interest: 35, certainty: 55 },
+    sensitivity: { question: 1.3, clear: 1.1, harsh: 1.4, explain: 0.7 },
+    bias: { deflect: 16, withdraw: 10, partial: 4, warm: -6 },
+  },
+  {
+    id: "hr-recruiter",
+    label: "Рекрутер",
+    behavior:
+      "проверяет соответствие требованиям вакансии, мотивацию, ожидания по зарплате и коммуникацию; формален, но готов выслушать аргументы",
+    baseline: { certainty: 60, interest: 50, trust: 45 },
+    sensitivity: { clear: 1.3, explain: 1.1, harsh: 1.5, question: 1.1 },
+    bias: { clarify: 16, objection: 12, doubt: 10 },
+  },
+  {
+    id: "tech-interviewer",
+    label: "Технический интервьюер",
+    behavior:
+      "проверяет реальные знания уточняющими вопросами и не принимает общие слова вместо конкретики; признаёт сильный ответ",
+    baseline: { certainty: 65, interest: 55 },
+    sensitivity: { clear: 1.4, explain: 1.3, empathy: 0.6, concede: 0.5 },
+    bias: { clarify: 22, objection: 16, doubt: 12, calm: -8 },
+  },
+  {
+    id: "small-business-owner",
+    label: "Владелец небольшого бизнеса",
+    behavior:
+      "смотрит на результат и деньги, ценит конкретику и готовность взять ответственность, формальности ему менее важны",
+    baseline: { certainty: 60, interest: 55, trust: 50 },
+    sensitivity: { clear: 1.4, compromise: 1.2, explain: 0.9 },
+    bias: { clarify: 12, partial: 10, objection: 8 },
+  },
+  {
+    id: "supportive-boss",
+    label: "Поддерживающий руководитель",
+    behavior:
+      "хочет помочь сотруднику, но связан бюджетом и правилами; объясняет ограничения и ищет промежуточные решения",
+    baseline: { trust: 60, openness: 60, certainty: 55 },
+    sensitivity: { clear: 1.2, empathy: 1.2, compromise: 1.3, harsh: 1.4 },
+    bias: { partial: 18, hidden: 10, followup: 8, ultimatum: -15 },
+  },
+  {
+    id: "pushy-relative",
+    label: "Настойчивый родственник",
+    behavior:
+      "уверен, что знает, как лучше, возвращается к своей просьбе снова и снова, апеллирует к семье и прошлому",
+    baseline: { certainty: 70, trust: 45, irritation: 30 },
+    sensitivity: { boundary: 1.3, empathy: 1.1, explain: 0.6, harsh: 1.5 },
+    bias: { pressure: 18, guilt: 14, memory: 12, calm: -8 },
+  },
+  {
+    id: "elderly-parent",
+    label: "Пожилой родитель",
+    behavior:
+      "переживает за близких и за свою независимость, обижается на снисходительность, ценит терпение и уважение",
+    baseline: { trust: 55, threat: 45, certainty: 60 },
+    sensitivity: { empathy: 1.4, harsh: 1.8, explain: 1.1, question: 1.2 },
+    bias: { guilt: 12, memory: 14, withdraw: 8, warm: 6 },
+  },
+  {
+    id: "fairness-seeker",
+    label: "Ищущий справедливости",
+    behavior:
+      "оценивает, честно ли распределены обязанности и выгоды; принимает решение, если видит взаимность, и спорит, если видит перекос",
+    baseline: { certainty: 60, trust: 50, interest: 55 },
+    sensitivity: { compromise: 1.4, clear: 1.2, apology: 1.3, harsh: 1.4 },
+    bias: { objection: 12, partial: 14, clarify: 10 },
+  },
 );
 export const personaById = (id?: string) =>
   personas.find((p) => p.id === id) ?? personas[0];

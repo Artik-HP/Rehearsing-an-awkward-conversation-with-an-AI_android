@@ -117,7 +117,7 @@ describe("character and training contracts", () => {
     expect(personas.map((persona) => persona.id).sort()).toEqual(
       [...personaIds].sort(),
     );
-    expect(personas.length).toBe(25);
+    expect(personas.length).toBe(40);
   });
   it("preserves a fictional counterpart goal and its boundaries", () => {
     const profile = characterFor(scenarios[0]);

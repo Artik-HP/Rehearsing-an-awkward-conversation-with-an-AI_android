@@ -107,9 +107,11 @@ describe("Conversation Engine 2.0", () => {
     expect(touchy.irritation).toBeGreaterThan(rational.irritation);
     expect(Object.values(applySkill({ ...s, irritation: 99 }, "harsh", "touchy", "extreme")).every((v) => v <= 100)).toBe(true);
   });
-  it("определено 25 гибких архетипов с сохранением старых идентификаторов", () => {
-    expect(personas).toHaveLength(25);
-    expect(new Set(personas.map((p) => p.id)).size).toBe(25);
+  it("определено 40 гибких архетипов с сохранением старых идентификаторов", () => {
+    expect(personas).toHaveLength(40);
+    expect(new Set(personas.map((p) => p.id)).size).toBe(40);
+    // Первые 25 — прежние ID в прежнем порядке (сохранённые попытки ссылаются на них).
+    expect(personas.slice(0, 25).at(-1)?.id).toBe("accountable-partner");
   });
   it("классификатор объясняет найденные маркеры", () => {
     expect(classifyReply("Что для тебя здесь самое важное?").primary).toBe("question");
