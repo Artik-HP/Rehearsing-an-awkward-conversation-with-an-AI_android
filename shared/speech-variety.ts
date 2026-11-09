@@ -18,6 +18,16 @@ export interface VarietyReport {
   repeatedSentences: number;
 }
 const boiler = /я понимаю твои чувства|благодарю за открытость|спасибо, что поделил(ся|ась)|я слышу тебя и ценю|это нормально чувствовать/i;
+/**
+ * 8.0: собеседница говорит о себе в мужском роде («я знал», «я буду очень благодарен»,
+ * «пока я сам начну гадать» — приёмочные истории 7.0.1). Между «я» и словом допускаются
+ * до двух слов. Возвращает номера реплик (с 1). Эвристика: ловит частые формы, не все.
+ */
+const maleForms = "был|знал|сказал|понял|думал|хотел|сделал|пришёл|пришел|рад|готов|уверен|согласен|устал|заметил|видел|забыл|благодарен|должен|виноват|доволен|свободен|занят|удивлён|удивлен|обязан|счастлив|спокоен|прав|сам";
+const maleSelf = new RegExp(`(^|[\\s,.!?…—«(])я( [а-яё]+){0,2} (${maleForms})(?=[\\s,.!?…»)]|$)`, "iu");
+export function femaleSelfSlips(replies: readonly string[]): number[] {
+  return replies.map((r, i) => (maleSelf.test(r.replace(/ё/g, "ё")) ? i + 1 : 0)).filter(Boolean);
+}
 export function speechVariety(replies: readonly string[]): VarietyReport {
   const starts = new Map<string, number>();
   const sentences = new Map<string, number>();

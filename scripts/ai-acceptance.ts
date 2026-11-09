@@ -30,7 +30,7 @@ import { createGateway } from "../shared/gateway";
 import { addMemory, earlySummary, formatMemory, recallQuotes, retrieveMemory, sceneSituation } from "../shared/long-memory";
 import type { MemoryRecord } from "../shared/long-memory";
 import { reverseRoles } from "../shared/role-reversal";
-import { speechVariety } from "../shared/speech-variety";
+import { femaleSelfSlips, speechVariety } from "../shared/speech-variety";
 import { aiRequestSchema, DEFAULT_MODEL } from "../shared/types";
 import type { Message, PersonaId } from "../shared/types";
 import { makeCustomScenario } from "../src/domain/engine";
@@ -321,9 +321,8 @@ async function save() {
     { name: "ни одна встреча не обрывается на первых двух репликах", pass: lengths.every((n, i) => n > 2 || i === lengths.length - 1), detail: `длины встреч: ${lengths.join(", ")}` },
     { name: "нет сбоев запросов", pass: run.errors === 0, ...(run.errors ? { detail: `${run.errors} сбоев` } : {}) },
   ];
-  // Все собеседницы в историях — женщины: «я знал», «я рад» о себе — сбой рода (проба B, 2026-11-09).
-  const male = /(^|[s,.!?…—])я (бы |уже |ещё |тоже |сам |не |правда |просто |честно )*(был|знал|сказал|понял|думал|хотел|сделал|пришёл|рад|готов|уверен|согласен|устал|заметил|видел|забыл)(?=[s,.!?…]|$)/iu;
-  const maleHits = run.replies.map((r, i) => (male.test(r) ? i + 1 : 0)).filter(Boolean);
+  // Все собеседницы в историях — женщины (общая проверка из shared/speech-variety).
+  const maleHits = femaleSelfSlips(run.replies);
   checks.push({ name: "собеседница говорит о себе в женском роде", pass: maleHits.length === 0, ...(maleHits.length ? { detail: `реплики ${maleHits.join(", ")}` } : {}) });
   const variety = speechVariety(run.replies);
   const agreeStart = run.replies.filter((r) => /^(да|конечно|согласн|хорошо|ладно|окей|ок)\b/i.test(r)).length / Math.max(1, run.replies.length);
