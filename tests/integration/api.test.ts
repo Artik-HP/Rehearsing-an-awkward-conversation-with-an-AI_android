@@ -50,7 +50,7 @@ describe("secure API", () => {
     const payload = JSON.parse(String(calls.at(-1)?.[1]?.body));
     expect(payload.messages[0].role).toBe("system");
     expect(payload.provider.data_collection).toBe("deny");
-    expect(payload.max_tokens).toBe(450);
+    expect(payload.max_tokens).toBe(800);
     expect(payload.response_format).toEqual({ type: "json_object" });
     expect(payload.reasoning).toEqual({ effort: "low" });
     expect(JSON.stringify(response.body)).not.toContain("private-server-key");

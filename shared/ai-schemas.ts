@@ -261,7 +261,8 @@ export type DrillOutput = z.infer<typeof drillOutput>;
 
 /** Лимит ответа по модулю (с запасом на многословный русский JSON — живой замер). */
 export const maxTokensFor: Record<AIMode, number> = {
-  dialogue: 450,
+  // 7.0: на длинных разговорах 450 обрывало ответ (живой прогон 2026-11-09).
+  dialogue: 800,
   coach: 900,
   alternatives: 450,
   rewrite: 450,

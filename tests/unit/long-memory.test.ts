@@ -231,3 +231,10 @@ describe("7.0 §5: целостность контекста", () => {
     expect(formatMemory(r)).toMatch(/предположение, не факт/);
   });
 });
+
+import { SESSION_LIMIT } from "../../shared/gateway";
+describe("7.0: нет произвольного ограничения длины разговора", () => {
+  it("счётчик запросов на репетицию — защита от зацикливания, не ограничение в 30 реплик", () => {
+    expect(SESSION_LIMIT).toBeGreaterThanOrEqual(300);
+  });
+});
