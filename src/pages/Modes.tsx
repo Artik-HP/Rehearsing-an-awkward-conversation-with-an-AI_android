@@ -239,6 +239,14 @@ function DoctorForm({
         <textarea rows={2} maxLength={600} value={setup.complaint} onChange={(e) => patch({ complaint: e.target.value })} placeholder="Что беспокоит, с какого времени, как часто" />
       </label>
       <label>
+        Симптомы и сколько они длятся
+        <textarea rows={2} maxLength={600} value={setup.symptoms ?? ""} onChange={(e) => patch({ symptoms: e.target.value })} placeholder="Например: головная боль по утрам около трёх недель, хуже после работы" />
+      </label>
+      <label>
+        Что вас беспокоит или пугает
+        <input maxLength={400} value={setup.concerns ?? ""} onChange={(e) => patch({ concerns: e.target.value })} placeholder="Например: боюсь, что это серьёзно, или что не воспримут всерьёз" />
+      </label>
+      <label>
         Что хотите получить от консультации
         <input maxLength={400} value={setup.wants} onChange={(e) => patch({ wants: e.target.value })} placeholder="Например: понять диагноз и следующие шаги" />
       </label>
@@ -323,7 +331,7 @@ function BossForm({ prefs, onStart }: { prefs: Preferences; onStart: (s: Scenari
   const field = (key: keyof BossSetup, label: string, placeholder: string) => (
     <label>
       {label}
-      <input maxLength={300} value={setup[key] as string} onChange={(e) => patch({ [key]: e.target.value })} placeholder={placeholder} />
+      <input maxLength={300} value={(setup[key] as string | undefined) ?? ""} onChange={(e) => patch({ [key]: e.target.value })} placeholder={placeholder} />
     </label>
   );
   return (
@@ -338,7 +346,9 @@ function BossForm({ prefs, onStart }: { prefs: Preferences; onStart: (s: Scenari
       {field("achievements", "Достижения и аргументы", "Цифры, проекты, факты")}
       {field("desired", "Желаемый результат", "Например: +15% к окладу")}
       {field("minimum", "Минимально приемлемый результат", "Например: +8% и пересмотр через полгода")}
+      {field("evidence", "Доказательства", "Цифры, письма, отзывы, ссылки на результаты")}
       {field("concessions", "Возможные уступки", "Что вы готовы предложить взамен")}
+      {field("alternative", "Альтернатива, если не договоритесь", "Например: искать другую работу, просить пересмотра через полгода")}
       {field("risks", "Ограничения и риски", "Что может пойти не так")}
       <fieldset className="tactics">
         <legend>Как будет вести себя руководитель</legend>

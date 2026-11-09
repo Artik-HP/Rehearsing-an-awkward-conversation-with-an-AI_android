@@ -129,6 +129,9 @@ export interface DoctorSetup {
   complaint: string;
   wants: string;
   questions: string[];
+  /** 3.0 §16: симптомы с длительностью и опасения (необязательные). */
+  symptoms?: string;
+  concerns?: string;
   /** 1 — легко говорить, 5 — очень трудно. */
   hardness: number;
 }
@@ -150,6 +153,8 @@ export function doctorScenario(setup: DoctorSetup): Scenario {
       complaint: clean(setup.complaint, 600),
       wants: clean(setup.wants, 600),
       questions: clean(setup.questions.join(" | "), 600),
+      ...(setup.symptoms?.trim() ? { symptoms: clean(setup.symptoms, 600) } : {}),
+      ...(setup.concerns?.trim() ? { concerns: clean(setup.concerns, 600) } : {}),
     },
   });
 }
@@ -197,7 +202,8 @@ export function doctorMemo(
     "",
     "Что рассказать:",
     `• Основная жалоба: ${setup.complaint || "—"}`,
-    "• Когда началось, как часто, что усиливает и что облегчает.",
+    `• Симптомы и сколько длятся: ${setup.symptoms?.trim() || "когда началось, как часто, что усиливает и что облегчает"}`,
+    ...(setup.concerns?.trim() ? [`• Что меня беспокоит: ${setup.concerns}`] : []),
     "• Какие препараты и добавки принимаю сейчас (список с дозами).",
     "",
     `Что хочу получить: ${setup.wants || "—"}`,
@@ -262,6 +268,9 @@ export interface BossSetup {
   concessions: string;
   risks: string;
   tactics: string[];
+  /** 3.0 §17: доказательства и альтернативный план (необязательные). */
+  evidence?: string;
+  alternative?: string;
 }
 export function bossScenario(setup: BossSetup): Scenario {
   const seed = seedById(bossSubjects[setup.subject] ?? "salary");
@@ -297,6 +306,8 @@ export function bossScenario(setup: BossSetup): Scenario {
       concessions: clean(setup.concessions, 300),
       risks: clean(setup.risks, 300),
       tactics: setup.tactics.join(", "),
+      ...(setup.evidence?.trim() ? { evidence: clean(setup.evidence, 300) } : {}),
+      ...(setup.alternative?.trim() ? { alternative: clean(setup.alternative, 300) } : {}),
     },
   });
   if (withdraw) scenario.nodes.withdraw.text = withdraw;
@@ -314,8 +325,10 @@ export function negotiationPlan(setup: BossSetup, messages: Message[], scenario:
     `1. Желаемый результат: ${setup.desired || "—"}`,
     `2. Минимально приемлемый результат: ${setup.minimum || "—"}`,
     `3. Аргументы и факты: ${setup.achievements || "—"}`,
+    `   Доказательства: ${setup.evidence?.trim() || "— (цифры, письма, отзывы, ссылки на результаты)"}`,
     `4. Возможные уступки с моей стороны: ${setup.concessions || "—"}`,
     `5. Риски и ограничения: ${setup.risks || "—"}`,
+    `   Альтернатива, если не договоримся: ${setup.alternative?.trim() || "— (подумайте заранее, что будете делать)"}`,
     "",
     "6. Возражения, которые прозвучали на репетиции:",
     ...(objections.length ? [...new Set(objections)].slice(0, 5).map((o) => `   • ${o}`) : ["   • (не прозвучали — попробуйте уровень сложнее)"]),
