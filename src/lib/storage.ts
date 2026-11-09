@@ -101,6 +101,12 @@ export interface ScenarioMemory {
   date: string;
   sensitive: boolean;
 }
+/** 4.0 §7: записи старше срока хранения. 0 дней — ничего не устаревает. */
+export function expiredIds<T extends { id: string; date: string }>(items: readonly T[], days: number, now = Date.now()): string[] {
+  if (!days) return [];
+  const cutoff = now - days * 86_400_000;
+  return items.filter((x) => Date.parse(x.date) < cutoff).map((x) => x.id);
+}
 export const storage = {
   async scenarioMemories() {
     return await (await db()).getAll("scenarioMemory");
@@ -169,6 +175,16 @@ export const storage = {
     id: string,
   ) {
     await (await db()).delete(store, id);
+  },
+  /** Удаляет попытки и записи старше срока; возвращает число удалённых. */
+  async applyRetention(days: number) {
+    if (!days) return 0;
+    const store = await db();
+    const attempts = expiredIds(await store.getAll("attempts"), days);
+    const recordings = expiredIds(await store.getAll("recordings"), days);
+    for (const id of attempts) await store.delete("attempts", id);
+    for (const id of recordings) await store.delete("recordings", id);
+    return attempts.length + recordings.length;
   },
   async clearRecordings() {
     await (await db()).clear("recordings");

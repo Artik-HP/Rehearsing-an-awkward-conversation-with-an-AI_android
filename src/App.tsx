@@ -241,6 +241,14 @@ export default function App() {
     }
   };
   useEffect(() => {
+    // 4.0 §7: срок хранения — только если пользователь сам его выбрал.
+    if (prefs.retentionDays)
+      void storage.applyRetention(prefs.retentionDays).then((n) => {
+        if (n) {
+          notify(`Удалено по сроку хранения: ${n}`);
+          void refresh();
+        }
+      });
     void refresh();
     const change = () => {
       setPage(pageFromHash());

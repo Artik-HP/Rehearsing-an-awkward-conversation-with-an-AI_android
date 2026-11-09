@@ -33,7 +33,11 @@ export interface Preferences {
   preferAI: boolean;
   trainingMode: TrainingMode;
   scenarioMemoryEnabled: boolean;
+  /** 4.0 §7: срок хранения попыток и записей в днях; 0 — бессрочно (по умолчанию). */
+  retentionDays: RetentionDays;
 }
+export const retentionOptions = [0, 365, 90, 30, 7] as const;
+export type RetentionDays = (typeof retentionOptions)[number];
 export const defaults: Preferences = {
   theme: "light",
   privateMode: false,
@@ -52,6 +56,7 @@ export const defaults: Preferences = {
   preferAI: false,
   trainingMode: "normal",
   scenarioMemoryEnabled: false,
+  retentionDays: 0,
 };
 const bool = (v: unknown, fallback: boolean) =>
   typeof v === "boolean" ? v : fallback;
@@ -93,6 +98,9 @@ export function readPreferences(): Preferences {
               : defaults.difficulty,
           ),
       scenarioMemoryEnabled: value.scenarioMemoryEnabled === true,
+      retentionDays: (retentionOptions as readonly number[]).includes(value.retentionDays)
+        ? value.retentionDays
+        : 0,
     };
   } catch {
     return { ...defaults };

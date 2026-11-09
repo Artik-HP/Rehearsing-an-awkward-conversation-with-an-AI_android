@@ -1098,6 +1098,24 @@ export function Rehearsal({
                 />
                 Пауза 4 секунды перед каждым ответом
               </label>
+              <button
+                type="button"
+                className="button subtle"
+                title="Без готовых фраз, с настойчивыми возражениями и яркими эмоциями. Договорённость не гарантирована."
+                onClick={() => {
+                  // 4.0 §9: «Реальный конфликт» — пресет поверх экспертного уровня.
+                  const expert = trainingProfiles.expert;
+                  setTrainingMode("expert");
+                  setDifficulty(expert.difficulty);
+                  setHints(false);
+                  setBreathe(false);
+                  setTwists(expert.twists && prefs.twists);
+                  setTuning({ objections: "high", emotionality: "high", twists: "normal" });
+                  notify("Режим «Реальный конфликт»: без подсказок, собеседник спорит всерьёз. Остановиться можно в любой момент.");
+                }}
+              >
+                Реальный конфликт
+              </button>
               <details className="tuning">
                 <summary>Тонкая настройка собеседника</summary>
                 {(

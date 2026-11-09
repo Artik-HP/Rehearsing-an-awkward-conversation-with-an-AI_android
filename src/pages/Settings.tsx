@@ -18,7 +18,8 @@ import { MemorySettings } from "../components/MemorySettings";
 import { speechSupport } from "../lib/speech";
 import { ai, secrets } from "../lib/ai";
 import { isAndroid } from "../lib/native";
-import type { Preferences } from "../lib/preferences";
+import type { Preferences, RetentionDays } from "../lib/preferences";
+import { retentionOptions } from "../lib/preferences";
 import { qualities } from "../lib/audio";
 
 /** Модели, на которых все ИИ-модули прошли живой прогон (scripts/live-ai-v2.ts). */
@@ -519,6 +520,28 @@ export function Settings({
             <br />
             Практика общения без оценок личности.
           </p>
+          <section className="settings-group">
+            <label>
+              Хранить историю тренировок
+              <select
+                aria-label="Хранить историю тренировок"
+                value={prefs.retentionDays}
+                onChange={(e) =>
+                  update({ retentionDays: Number(e.target.value) as RetentionDays })
+                }
+              >
+                {retentionOptions.map((d) => (
+                  <option key={d} value={d}>
+                    {d === 0 ? "Бессрочно" : d === 365 ? "1 год" : `${d} дней`}
+                  </option>
+                ))}
+              </select>
+            </label>
+            <small>
+              При запуске приложение удалит попытки и записи старше выбранного
+              срока. Восстановить их будет нельзя. «Бессрочно» ничего не удаляет.
+            </small>
+          </section>
           <MemorySettings
             enabled={prefs.scenarioMemoryEnabled}
             onToggle={(scenarioMemoryEnabled) =>
