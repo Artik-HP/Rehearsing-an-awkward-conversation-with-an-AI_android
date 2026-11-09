@@ -20,6 +20,26 @@ import { ai, secrets } from "../lib/ai";
 import { isAndroid } from "../lib/native";
 import type { Preferences, RetentionDays } from "../lib/preferences";
 import { retentionOptions } from "../lib/preferences";
+import { clearDiagnostics, readDiagnostics, summarize } from "../lib/diagnostics";
+
+/** 5.0 §19: локальная техническая диагностика без текста разговоров. */
+function DiagnosticsPanel() {
+  const [list, setList] = useState(readDiagnostics);
+  const s = summarize(list);
+  return (
+    <section className="settings-group">
+      <h3>Диагностика</h3>
+      <p className="micro-copy">
+        Событий: {s.total}. Ошибок ИИ и записи: {s.errors}.{" "}
+        {s.aiMedianMs !== undefined ? `Медиана ответа ИИ: ${(s.aiMedianMs / 1000).toFixed(1)} с.` : "Ответов ИИ ещё не было."}
+      </p>
+      <small>Хранится только тип события, код и время — без текста разговоров. Никуда не отправляется.</small>
+      <button className="button subtle" onClick={() => { clearDiagnostics(); setList([]); }}>
+        Очистить диагностику
+      </button>
+    </section>
+  );
+}
 import { qualities } from "../lib/audio";
 
 /** Модели, на которых все ИИ-модули прошли живой прогон (scripts/live-ai-v2.ts). */
@@ -542,6 +562,7 @@ export function Settings({
               срока. Восстановить их будет нельзя. «Бессрочно» ничего не удаляет.
             </small>
           </section>
+          <DiagnosticsPanel />
           <MemorySettings
             enabled={prefs.scenarioMemoryEnabled}
             onToggle={(scenarioMemoryEnabled) =>

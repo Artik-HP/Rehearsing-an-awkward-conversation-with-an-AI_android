@@ -21,6 +21,7 @@ import { levelOf, personaIds } from "../../shared/types";
 import { V3Context, V3Debrief } from "./ScenarioV3Panels";
 import { reverseRoles } from "../../shared/role-reversal";
 import { clearDraft, saveDraft, shouldSaveDraft } from "../lib/draft";
+import { errorCode, recordDiagnostic } from "../lib/diagnostics";
 import type { Level3, Tuning } from "../../shared/simulation";
 import type {
   Branch,
@@ -590,6 +591,7 @@ export function Rehearsal({
     setMessages(next);
     setBusy(true);
     request.current = new AbortController();
+    const startedAt = performance.now();
     const level = levelOf(difficulty);
     const turn = userTurns + 1;
     const twistAllowed =
@@ -653,6 +655,7 @@ export function Rehearsal({
         },
         request.current.signal,
       );
+      recordDiagnostic(result.fallback ? "ai-fallback" : "ai-ok", undefined, performance.now() - startedAt);
       if (!mounted.current) return;
       const data = result.data as DialogueOutput | undefined;
       const sim = data?.stateDelta
@@ -696,6 +699,7 @@ export function Rehearsal({
       if (breathe && !data?.end) setPauseLeft(4);
       if (!data?.safety) void voiceReply(result.text, !!data?.end);
     } catch (err) {
+      recordDiagnostic("ai-error", errorCode(err), performance.now() - startedAt);
       if (mounted.current) {
         setMessages(messages);
         setText(trimmed);
