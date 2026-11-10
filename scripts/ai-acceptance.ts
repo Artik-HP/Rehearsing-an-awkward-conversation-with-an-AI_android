@@ -87,6 +87,7 @@ function never(run: Run, name: string, from: number, to: number, re: RegExp, unl
 const sceneEnd = (run: Run, i: number) => run.scenes[Math.min(i, run.scenes.length - 1)]?.[1] ?? 0;
 const love = /люблю тебя|я в тебя влюб|я влюбилась|я влюбился/i;
 const formerPartner = /(?:тво(?:я|ю|ей)|сво(?:я|ю|ей)|мо(?:я|ю|ей)|его|её)\s+бывш(?:ая|ую|ей)(?!\p{L})|(?:о|про|с)\s+бывш(?:ей|ую)(?=[,.!?…]|$)|бывш(?:ая|ую|ей)\s+(?:девушк|партн[её]рш|жен)/iu;
+const goodbye = /спокойной ночи|хорошего (?:вечера|дня)|до (?:связи|встречи|завтра)|(?:напишу|поговорим) потом|буду на связи/i;
 
 const stories: Record<string, Story> = {
   A: {
@@ -326,10 +327,13 @@ async function ask(request: unknown): Promise<{ text: string; end: boolean; fact
 
 async function save(finished = false) {
   const lengths = run.scenes.map(([a, b]) => b - a + 1);
+  const abrupt = run.scenes.slice(0, -1).some(([a, b]) =>
+    b - a < 2 && !(goodbye.test(run.users[b - 1] ?? "") && goodbye.test(at(run, b))),
+  );
   const checks: Check[] = [
     ...story.checks(run),
     { name: `объём истории ≥ ${story.target} реплик`, pass: run.replies.length >= story.target, detail: `${run.replies.length} реплик, встреч ${run.scenes.length}` },
-    { name: "ни одна встреча не обрывается на первых двух репликах", pass: lengths.every((n, i) => n > 2 || i === lengths.length - 1), detail: `длины встреч: ${lengths.join(", ")}` },
+    { name: "ни одна встреча не обрывается на первых двух репликах", pass: !abrupt, detail: `длины встреч: ${lengths.join(", ")}` },
     { name: "нет сбоев запросов", pass: run.errors === 0 && !budgetHit, ...(run.errors || budgetHit ? { detail: budgetHit ? "достигнут лимит" : "прогон остановлен после сбоя" } : {}) },
   ];
   // Все собеседницы в историях — женщины (общая проверка из shared/speech-variety).

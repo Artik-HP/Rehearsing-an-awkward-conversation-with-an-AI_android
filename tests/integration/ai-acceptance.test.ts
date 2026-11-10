@@ -83,6 +83,8 @@ it.each([
 
 it("история B сохраняет память на опорном ходе и не считает общий ответ про график воспоминанием о дежурствах", () => {
   const { report } = runStory("B", `
+    if (++chatCalls === 1) return replyWith({ reply: "Спасибо, напишу потом." });
+    if (chatCalls === 2) return replyWith({ reply: "Хорошо, я буду на связи.", end: true });
     const text = request.messages.at(-1).content;
     return replyWith({
       reply: text.includes("сложно выбрать время для встреч") ? "Ну, у тебя график скачет." : "Понятно.",
@@ -92,6 +94,11 @@ it("история B сохраняет память на опорном ход�
   `);
   expect(report.fixedAt["why-hard"]).toBeGreaterThan(0);
   expect(report.anchorMemory["why-hard"]).toContain("[ход 3 · факт · о пользователе] Пользователь работает сутками на скорой.");
+  expect(report.scenes[0]).toEqual([1, 1]);
+  expect(report.checks).toContainEqual(expect.objectContaining({
+    name: "ни одна встреча не обрывается на первых двух репликах",
+    pass: true,
+  }));
   expect(report.checks).toContainEqual(expect.objectContaining({
     name: expect.stringContaining("помнит про суточные дежурства"),
     pass: false,
