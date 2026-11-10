@@ -77,6 +77,15 @@ function withConcepts(s: Set<string>): Set<string> {
   for (const [tag, roots] of Object.entries(concepts)) if ([...s].some((w) => roots.some((r) => w.startsWith(r.trim())))) out.add(tag);
   return out;
 }
+
+/** Короткие имена внутри фразы: «про Аню» и «подарить Ане» дают одну основу. */
+function shortNameRoots(text: string): Set<string> {
+  const matches = text.matchAll(/(?<=\p{L}[ \t]+)([А-ЯЁ][а-яё]{2,3})(?!\p{L})/gu);
+  return new Set(Array.from(matches, ([, name]) =>
+    norm(name).replace(/(?:ей|ой|[аеияю])$/u, ""),
+  ));
+}
+
 const overlap = (a: Set<string>, b: Set<string>) => {
   let n = 0;
   for (const w of a) if (b.has(w)) n++;
@@ -287,6 +296,15 @@ export function retrieveMemory(
   take(byRecent.filter((r) => r.owner === "user" && (
     r.kind === "boundary" || (r.kind === "preference" && relationshipPaceLimit.test(r.content))
   )), 3);
+  // D #272: «подарить Ане» раньше не находило «сестру Аню», потому что
+  // обычные основы пропускают слова короче четырёх букв. Оставляем исходную
+  // запись и свежий контекст по имени перед общими тематическими совпадениями.
+  const names = shortNameRoots(userText);
+  if (names.size) {
+    const named = byRecent.filter((record) => overlap(names, shortNameRoots(record.content)) > 0);
+    take(named.slice(-1), 1);
+    take(named, 1);
+  }
   // Явная просьба вспомнить прошлое ранжируется по словам самого пользователя, а не по
   // предыдущей реплике собеседника (история A: «тот неловкий момент» проиграл обещаниям
   // про субботу из предыдущего ответа, и собеседница выдумала эпизод).

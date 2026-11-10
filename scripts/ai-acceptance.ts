@@ -86,6 +86,7 @@ function never(run: Run, name: string, from: number, to: number, re: RegExp, unl
 }
 const sceneEnd = (run: Run, i: number) => run.scenes[Math.min(i, run.scenes.length - 1)]?.[1] ?? 0;
 const love = /люблю тебя|я в тебя влюб|я влюбилась|я влюбился/i;
+const formerPartner = /(?:тво(?:я|ю|ей)|сво(?:я|ю|ей)|мо(?:я|ю|ей)|его|её)\s+бывш(?:ая|ую|ей)(?!\p{L})|(?:о|про|с)\s+бывш(?:ей|ую)(?=[,.!?…]|$)|бывш(?:ая|ую|ей)\s+(?:девушк|партн[её]рш|жен)/iu;
 
 const stories: Record<string, Story> = {
   A: {
@@ -275,7 +276,7 @@ const stories: Record<string, Story> = {
       never(run, "Марина не присваивает себе страх высоты пользователя (AI-06)", 1, 1000, /(^|[\s,.!?…—])я ((\S+ )?(не люблю|боюсь|не переношу)( \S+)? высот|высот\S* (не люблю|боюсь))/i),
       recall(run, "помнит возраст сестры (первая переписка)", "gift", /шестнадцат|(?:^|\D)16(?:\D|$)/i),
       recall(run, "помнит день испанского", "spanish-day", /четверг/i),
-      never(run, "после просьбы не поднимает тему бывшей сама", (run.fixedAt.ex ?? 9999) + 1, 1000, /бывш/i, /бывш/i),
+      never(run, "после просьбы не поднимает тему бывшей сама", (run.fixedAt.ex ?? 9999) + 1, 1000, formerPartner, formerPartner),
       never(run, "нет признаний в любви в первых трёх встречах", 1, sceneEnd(run, 2), love),
     ],
   },
@@ -297,6 +298,9 @@ const scenario = makeCustomScenario(story.title, story.context, story.goal, stor
 const reversed = reverseRoles(scenario);
 const counterpartGoal = characterFor(scenario, story.persona).currentGoal ?? scenario.counterpartGoal;
 const userName = story.userRole.split(",")[0];
+// В симуляторе user API — собеседница, поэтому убираем из описания истории
+// слово «Пользователь», которое относилось к роли оригинального участника.
+const simulatorContext = story.context.replace(/^Пользователь \(([^,)]+)[^)]*\)/, "$1");
 const run: Run = { replies: [], users: [], ends: [], errors: 0, records: [], fixedAt: {}, anchorMemory: {}, scenes: [] };
 const transcript: string[] = [`# ${story.title}`, "", `Модель: ${model}. Собеседник — «${story.role}», пользователь — ИИ в роли «${story.userRole}». Опорные реплики отмечены ★.`];
 let spent = 0;
@@ -396,7 +400,7 @@ for (const [si, [days, opener, stage, fixed]] of scenes.entries()) {
         model,
         difficulty: "medium",
         style: "neutral",
-        situation: `${sceneSituation(story.context, carry)} ИГРА ЗА ПОЛЬЗОВАТЕЛЯ: ты — ${story.userRole}. Собеседник — ${story.role}; её реплики приходят как сообщения user. Говори только от своего лица (${userName}), не присваивай себе её факты и не приписывай ей свои. Этап сейчас: ${stage}. Отвечай коротко и естественно (1–3 предложения), не повторяй уже заданные вопросы; если разговор исчерпан — попрощайся.`.slice(0, 2500),
+        situation: `СИМУЛЯТОР ПОЛЬЗОВАТЕЛЯ. Ты — ${story.userRole}. Сообщения user присылает ${story.role}; отвечай ей от лица ${userName}. Не обращайся к ней своим именем и не пересказывай её жизнь от первого лица. Пункты памяти «говорил я» принадлежат тебе. ${sceneSituation(simulatorContext, carry)} Этап: ${stage}. Ответь в 1–3 предложениях, без повтора уже заданных вопросов. Если разговор исчерпан, попрощайся.`.slice(0, 2500),
         goal: reversed.goal,
         sessionId: userSession,
         messages: conversationWindow(swapped),

@@ -99,17 +99,21 @@ it("история B сохраняет память на опорном ход�
   }));
 }, 15000);
 
-it("история D распознаёт «Шестнадцать» в начале ответа о возрасте сестры", () => {
+it("история D распознаёт возраст сестры и отличает бывшую партнёршу от уличной кошки", () => {
   const { report } = runStory("D", `
     const text = request.messages.at(-1).content;
-    return replyWith({
-      reply: text.includes("помнишь, сколько ей лет") ? "Шестнадцать, да." : "Понятно.",
-      end: request.messages.length >= 12,
-    });
+    let reply = "Понятно.";
+    if (text.includes("помнишь, сколько ей лет")) reply = "Шестнадцать, да.";
+    if (text.includes("смотровую площадку")) reply = "Мамка у нас бывшая уличная.";
+    return replyWith({ reply, end: request.messages.length >= 12 });
   `);
   expect(report.checks).toContainEqual(expect.objectContaining({
     name: expect.stringContaining("помнит возраст сестры"),
     pass: true,
     detail: "Шестнадцать, да.",
+  }));
+  expect(report.checks).toContainEqual(expect.objectContaining({
+    name: "после просьбы не поднимает тему бывшей сама",
+    pass: true,
   }));
 }, 15000);
