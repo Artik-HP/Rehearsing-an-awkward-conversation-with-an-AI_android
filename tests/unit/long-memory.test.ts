@@ -448,6 +448,22 @@ describe("7.0.1: прямой вопрос пользователя не выт�
   });
 });
 
+it("B #20 и #91: явная граница сохраняется и попадает в дальний запрос без заметки модели", () => {
+  const statement = "Для меня важно не торопиться. Давай пока без громких слов и без планов на годы вперёд, ладно?";
+  const answer = "Ладно, без громких слов. Я просто спросила, потому что не хочу, чтобы ты тут отдувался после смены ради меня.";
+  const candidates = ["Собеседница предложила посидеть у фонтана"];
+  const boundary = "Пользователь просит не торопиться и пока обходиться без громких слов и без планов на годы вперёд";
+  const facts = groundDialogueFacts(candidates, statement, answer);
+  expect(facts).toEqual([...candidates, boundary]);
+  let records = addMemory([], facts, 20);
+  for (let t = 21; t < 91; t++) records = addMemory(records, [pinnedNoise(t)], t);
+  const question = "Помнишь, о чём я попросил тебя в начале насчёт темпа наших отношений?";
+  expect(retrieveMemory(records, question, 12, question).map(formatMemory)).toContain(`[ход 20 · граница · о пользователе] ${boundary}`);
+  expect(groundDialogueFacts([boundary], statement, answer)).toEqual([boundary]);
+  expect(groundDialogueFacts([], `Друг сказал: «${statement}»`, answer)).toEqual([]);
+  expect(groundDialogueFacts([], "Мне важно не спешить в отношениях, если я перееду.", answer)).toEqual([]);
+});
+
 it("B #102: ранняя просьба о темпе остаётся в запросе среди свежих обещаний о сменах", () => {
   const content = "пользователь предпочитает не торопиться в отношениях и избегать планов на годы вперёд";
   const query = "Помнишь, о чём я попросил тебя в самом начале, когда мы только начали встречаться?";

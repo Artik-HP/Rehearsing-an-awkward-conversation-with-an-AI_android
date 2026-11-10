@@ -191,12 +191,23 @@ export const isAssumption = (text: string) => /(думает, что|кажет�
 // сохраняя отдельное заявление собеседника, если он тоже сказал это о себе.
 const declaresSobriety = /^(?:кстати,\s+)?я(?:,\s+кстати,)?\s+(?:(?:вообще|совсем)\s+)?не пью алкоголь(?=\s*(?:[.!…]|$|[—–-]\s*уже лет\s))/iu;
 const attributedSobriety = /^(?:собеседни(?:к|ца)(?:\s+\([^)]+\))?|она|он)(?:\s+[а-яё]+){0,2}\s+не пь[её]т алкоголь(?!\p{L})/iu;
+// B #20: прямая просьба не появилась ни в одной заметке модели.
+const directPaceRequest = /^(?:для меня важно|мне важно|я прошу) (не (?:торопиться|спешить))(?: (в отношениях|с отношениями|со сближением)(?=[.!…]|$)|[.!…]\s+давай пока (без громких слов(?: и без планов на годы впер[её]д)?)(?=[,.!?…]|$))/iu;
 
 export function groundDialogueFacts(candidates: readonly string[], userText: string, reply: string): readonly string[] {
-  if (!declaresSobriety.test(userText.trim()) || /не пью алкоголь/i.test(reply)) return candidates;
-  return candidates.map((fact) =>
-    attributedSobriety.test(fact.trim()) ? "Пользователь не пьёт алкоголь" : fact,
-  );
+  const text = userText.trim();
+  if (declaresSobriety.test(text) && !/не пью алкоголь/i.test(reply)) {
+    return candidates.map((fact) =>
+      attributedSobriety.test(fact.trim()) ? "Пользователь не пьёт алкоголь" : fact,
+    );
+  }
+  const pace = text.match(directPaceRequest);
+  if (!pace || isHypothetical(text) || candidates.some((fact) =>
+    classifyOwner(fact) === "user" && classifyKind(fact) === "boundary" && /не (?:торопиться|спешить)/i.test(fact),
+  )) return candidates;
+  const [, request, topic, limits] = pace;
+  const grounded = topic ? `${request} ${topic}` : `${request} и пока обходиться ${limits}`;
+  return [...candidates, `Пользователь просит ${grounded}`];
 }
 
 /**
