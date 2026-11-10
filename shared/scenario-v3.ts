@@ -436,30 +436,37 @@ const linesOf = (s: Scenario) =>
  */
 export function crossCheckV3(library: ScenarioV3[], others: Scenario[] = [], lineLimit = 0.8, scenarioLimit = 0.35): string[] {
   const played = library.map((s) => v3ToScenario(s, false));
-  const prepared = (s: Scenario) => linesOf(s).map((l) => ({ ...l, w: words(l.text) })).filter((l) => l.w.size >= 4);
+  const prepared = (s: Scenario) => linesOf(s).map((l) => ({ ...l, w: words(l.text) }));
   const jaccard = (x: Set<string>, y: Set<string>) => {
+    const smaller = x.size <= y.size ? x : y;
+    const larger = smaller === x ? y : x;
     let common = 0;
-    for (const w of x) if (y.has(w)) common++;
+    for (const w of smaller) if (larger.has(w)) common++;
     return common / (x.size + y.size - common);
   };
-  const v3Lines = played.map(prepared);
-  const pool = [...played.map((s, i) => ({ s, lines: v3Lines[i] })), ...others.map((s) => ({ s, lines: prepared(s) }))];
+  const v3Data = played.map((s) => {
+    const lines = prepared(s);
+    return { s, lines: lines.filter((l) => l.w.size >= 4), vocabulary: new Set(lines.flatMap((l) => [...l.w])) };
+  });
+  const pool = [...v3Data, ...others.map((s) => ({ s, lines: prepared(s).filter((l) => l.w.size >= 4) }))];
   const out: string[] = [];
   const hits = new Map<string, { other: string; count: number }>();
-  played.forEach((a, i) => {
+  v3Data.forEach(({ s: a, lines, vocabulary }, i) => {
     for (let j = 0; j < pool.length; j++) {
       const b = pool[j].s;
       if (b.id === a.id || (j < played.length && j <= i)) continue;
-      for (const x of v3Lines[i])
-        for (const y of pool[j].lines)
-          if (jaccard(x.w, y.w) > lineLimit) {
-            const prev = hits.get(x.where);
-            if (prev) prev.count++;
-            else hits.set(x.where, { other: y.where, count: 1 });
-          }
+      for (const x of lines) {
+        for (const y of pool[j].lines) {
+          // Даже если все слова меньшего набора совпадают, сходство не выше этого отношения.
+          if (Math.min(x.w.size, y.w.size) / Math.max(x.w.size, y.w.size) <= lineLimit) continue;
+          if (!(jaccard(x.w, y.w) > lineLimit)) continue;
+          const prev = hits.get(x.where);
+          if (prev) prev.count++;
+          else hits.set(x.where, { other: y.where, count: 1 });
+        }
+      }
       if (j < played.length) {
-        const all = (s: Scenario) => new Set(linesOf(s).flatMap((l) => [...words(l.text)]));
-        const overlap = jaccard(all(a), all(b));
+        const overlap = jaccard(vocabulary, v3Data[j].vocabulary);
         if (overlap > scenarioLimit) out.push(`Сценарии ${a.id} и ${b.id} слишком похожи по словарю (${overlap.toFixed(2)})`);
       }
     }
