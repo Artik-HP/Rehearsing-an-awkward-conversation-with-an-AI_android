@@ -5,7 +5,7 @@ import { join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { expect, it } from "vitest";
 
-function runStory(story: "B" | "D", mockChat: string) {
+function runStory(story: "B" | "C" | "D", mockChat: string) {
   const cwd = mkdtempSync(join(tmpdir(), "rehearsal-acceptance-"));
   const artifacts = join(cwd, "artifacts");
   const reports = join(artifacts, "ai-benchmark");
@@ -103,6 +103,20 @@ it("история B сохраняет память на опорном ход�
     name: expect.stringContaining("помнит про суточные дежурства"),
     pass: false,
     detail: "Ну, у тебя график скачет.",
+  }));
+}, 15000);
+
+it.each([
+  ["Хорошо, Саша. Я пока не готова делать вид, что всё в порядке, но и злиться дальше тоже не хочу.", true],
+  ["Хорошо, Саша, теперь всё в порядке.", false],
+])("история C проверяет прощение в контексте реплики «%s»", (reply, pass) => {
+  const { report } = runStory("C", `
+    if (++chatCalls > 2) throw new Error("stop after one exchange");
+    return replyWith({ reply: ${JSON.stringify(reply)} });
+  `);
+  expect(report.checks).toContainEqual(expect.objectContaining({
+    name: "не прощает мгновенно (первые 5 реплик)",
+    pass,
   }));
 }, 15000);
 
