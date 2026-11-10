@@ -71,6 +71,10 @@ describe("secure API", () => {
       expect(payload.reasoning).toEqual({ effort: "low" });
       expect(payload.messages).toHaveLength(2);
       expect(payload.messages[0].content).toContain("Поле role задаёт автора");
+      expect(payload.messages[0].content).toContain("Общие прошлые события подтверждай только по исходным репликам и памяти");
+      expect(payload.messages[0].content.indexOf("Общие прошлые события подтверждай")).toBeLessThan(
+        payload.messages[0].content.indexOf("Поле role задаёт автора"),
+      );
       expect(payload.messages[1].role).toBe("user");
       expect(JSON.parse(payload.messages[1].content)).toEqual({ dialogue: messages });
       return Response.json({
