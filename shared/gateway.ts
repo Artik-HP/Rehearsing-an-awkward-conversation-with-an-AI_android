@@ -206,6 +206,31 @@ export function systemPrompt(input: AIRequest): string {
   }
   return `${safetyRules}\n${mode}\n${data}`;
 }
+
+function providerMessages(input: AIRequest, modelId: string) {
+  const system = { role: "system", content: systemPrompt(input) };
+  const conversation = [system, ...input.messages];
+  if (
+    input.mode !== "dialogue" ||
+    modelId !== DEFAULT_MODEL ||
+    !input.context?.role ||
+    input.context.participants?.length
+  )
+    return conversation;
+
+  // C #32: продолжение предыдущей реплики assistant переносило ошибочную
+  // роль на следующий ход. В JSON автором управляет поле role, а не текст.
+  const framed = [
+    { ...system, content: `${system.content}\nПоследнее сообщение содержит JSON с массивом dialogue. Поле role задаёт автора: user — человек, assistant — персонаж. Отвечай на последнюю реплику user только из роли counterpart-role, даже если прежние реплики перепутали участников. При вопросе о прошлом сверь автора и время с memory и quotes. Назови известную часть и уточни остальное.` },
+    { role: "user", content: JSON.stringify({ dialogue: input.messages }) },
+  ];
+  // Нативный мост принимает тело до 64 КиБ. Оставляем место для прочих
+  // полей запроса, поскольку вложенный JSON удваивает экранирование.
+  return new TextEncoder().encode(JSON.stringify(framed)).length <= 64_000
+    ? framed
+    : conversation;
+}
+
 export function estimateCost(
   model: ModelInfo,
   inputTokens: number,
@@ -406,10 +431,7 @@ export function createGateway(options: Options = {}) {
           400,
           "Настроенная модель отсутствует в каталоге. Выберите доступную модель в настройках.",
         );
-      const messages = [
-        { role: "system", content: systemPrompt(input) },
-        ...input.messages,
-      ];
+      const messages = providerMessages(input, model.id);
       const tokenAllowance = inputAllowance(messages);
       // D #215: Haiku 5.5 оборвал JSON при лимите 800. При повторе того же
       // запроса reasoning занимал до 648 токенов даже при effort: "low".

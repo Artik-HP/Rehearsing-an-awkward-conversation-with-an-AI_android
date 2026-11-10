@@ -56,7 +56,12 @@ describe("secure API", () => {
     expect(payload.reasoning).toEqual({ effort: "low" });
     expect(JSON.stringify(response.body)).not.toContain("private-server-key");
   });
-  it("Haiku 5.5 получает запас для структурированного диалога после обрыва D #215", async () => {
+  it("Haiku 5.5 получает запас токенов и явно размеченных авторов после C #32 и D #215", async () => {
+    const messages = [
+      { role: "user", content: "Самым тяжёлым было сидеть одной на кухне, когда всё уже остыло." },
+      { role: "assistant", content: "Я тогда не написал даже пары слов." },
+      { role: "user", content: 'Я понимаю, что это моя ответственность. Что я могу сделать, чтобы это исправить?' },
+    ];
     const fetcher: typeof fetch = async (url, init) => {
       if (String(url).endsWith("/models")) {
         return Response.json({ data: [{ ...catalog.data[0], id: DEFAULT_MODEL }] });
@@ -64,14 +69,54 @@ describe("secure API", () => {
       const payload = JSON.parse(String(init?.body));
       expect(payload.max_tokens).toBe(1200);
       expect(payload.reasoning).toEqual({ effort: "low" });
+      expect(payload.messages).toHaveLength(2);
+      expect(payload.messages[0].content).toContain("Поле role задаёт автора");
+      expect(payload.messages[1].role).toBe("user");
+      expect(JSON.parse(payload.messages[1].content)).toEqual({ dialogue: messages });
       return Response.json({
-        choices: [{ finish_reason: "stop", message: { content: '{"reply":"Я сегодня тоже не на смене."}' } }],
+        choices: [{ finish_reason: "stop", message: { content: '{"reply":"Мне важно, чтобы ты писал заранее."}' } }],
       });
     };
     const app = createApp({ apiKey: "test-key", fetcher });
-    const response = await request(app).post("/api/ai").send({ ...body, model: DEFAULT_MODEL });
+    const response = await request(app).post("/api/ai").send({
+      ...body,
+      model: DEFAULT_MODEL,
+      messages,
+      context: { role: "Катя, девушка пользователя, 27 лет" },
+    });
     expect(response.status).toBe(200);
-    expect(response.body.data.reply).toBe("Я сегодня тоже не на смене.");
+    expect(response.body.data.reply).toBe("Мне важно, чтобы ты писал заранее.");
+  });
+  it("сохраняет обычные сообщения Haiku для нескольких участников и для объёмного тела", async () => {
+    const fetcher = vi.fn(async (url: Parameters<typeof fetch>[0], init?: RequestInit) => {
+      if (String(url).endsWith("/models")) {
+        return Response.json({ data: [{ ...catalog.data[0], id: DEFAULT_MODEL }] });
+      }
+      const { messages } = JSON.parse(String(init?.body));
+      expect(messages[0].content).not.toContain("Поле role задаёт автора");
+      expect(messages.slice(1).map(({ role }: { role: string }) => role)).toContain("assistant");
+      expect(new TextEncoder().encode(String(init?.body)).length).toBeLessThanOrEqual(65536);
+      return Response.json(result);
+    });
+    const app = createApp({ apiKey: "test-key", fetcher });
+    const participants = [
+      { name: "Оля", role: "Коллега", goal: "Договориться" },
+      { name: "Игорь", role: "Руководитель", goal: "Уточнить сроки" },
+    ];
+    const multi = await request(app).post("/api/ai").send({
+      ...body,
+      model: DEFAULT_MODEL,
+      messages: [{ role: "assistant", content: "Давай начнём." }, ...body.messages],
+      context: { role: "Коллеги", participants, speaker: "Оля" },
+    });
+    expect(multi.status).toBe(200);
+    const large = await request(app).post("/api/ai").send({
+      ...body,
+      model: DEFAULT_MODEL,
+      messages: [0, 1, 2, 3].map((i) => ({ role: i % 2 === 0 ? "assistant" : "user", content: "\\".repeat(3500) })),
+      context: { role: "Коллега", summary: "слово ".repeat(250), memory: Array.from({ length: 12 }, () => "пример ".repeat(40)) },
+    });
+    expect(large.status).toBe(200);
   });
   it("never forwards missing consent, audio, or unavailable models", async () => {
     const fetcher = mockFetch();
