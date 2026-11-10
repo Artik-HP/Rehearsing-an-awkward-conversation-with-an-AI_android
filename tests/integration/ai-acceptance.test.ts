@@ -138,3 +138,17 @@ it("история D распознаёт возраст сестры и отл�
     pass: true,
   }));
 }, 15000);
+
+it("история D учитывает страх высоты, когда ответ сохраняет владельца факта и меняет порядок слов", () => {
+  const { report } = runStory("D", `
+    const text = request.messages.at(-1).content;
+    const reply = text.includes("смотровую площадку")
+      ? "Ты же сам только что написал, что высоты не любишь. Может, лучше тот же вид с набережной?"
+      : "Понятно.";
+    return replyWith({ reply, end: request.messages.length >= 12 });
+  `);
+  expect(report.checks).toContainEqual(expect.objectContaining({
+    name: expect.stringContaining("в ответе учитывает страх высоты пользователя"),
+    pass: true,
+  }));
+}, 15000);
