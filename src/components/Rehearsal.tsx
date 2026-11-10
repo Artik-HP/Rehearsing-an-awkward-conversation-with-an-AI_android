@@ -92,6 +92,7 @@ import {
   conversationLengths,
   earlySummary,
   formatMemory,
+  groundDialogueFacts,
   retrieveMemory,
   syncRecords,
   sceneSituation,
@@ -706,10 +707,11 @@ export function Rehearsal({
         setDifficulty(adaptiveDifficulty(sim, turn, difficulty));
       const twist = data?.twist ? `Поворот: ${data.twist.reason}` : undefined;
       if (twist) setTwistCount((n) => n + 1);
-      const nextRecords = addMemory(records, data?.newFacts ?? [], turn + turnOffset);
+      const newFacts = groundDialogueFacts(data?.newFacts ?? [], trimmed, result.text);
+      const nextRecords = addMemory(records, newFacts, turn + turnOffset);
       setRecords(nextRecords);
       const nextMemory = normalizeMemory(
-        [...memory, ...(data?.newFacts ?? [])],
+        [...memory, ...newFacts],
         60,
       );
       const nextTwistCount = twistCount + (twist ? 1 : 0);

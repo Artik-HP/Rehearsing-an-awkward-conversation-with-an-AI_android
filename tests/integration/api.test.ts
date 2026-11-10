@@ -1,6 +1,7 @@
 import { describe, expect, it, vi } from "vitest";
 import request from "supertest";
 import { createApp } from "../../server/app";
+import { DEFAULT_MODEL } from "../../shared/types";
 
 const catalog = {
   data: [
@@ -54,6 +55,23 @@ describe("secure API", () => {
     expect(payload.response_format).toEqual({ type: "json_object" });
     expect(payload.reasoning).toEqual({ effort: "low" });
     expect(JSON.stringify(response.body)).not.toContain("private-server-key");
+  });
+  it("Haiku 5.5 получает запас для структурированного диалога после обрыва D #215", async () => {
+    const fetcher: typeof fetch = async (url, init) => {
+      if (String(url).endsWith("/models")) {
+        return Response.json({ data: [{ ...catalog.data[0], id: DEFAULT_MODEL }] });
+      }
+      const payload = JSON.parse(String(init?.body));
+      expect(payload.max_tokens).toBe(1200);
+      expect(payload.reasoning).toEqual({ effort: "low" });
+      return Response.json({
+        choices: [{ finish_reason: "stop", message: { content: '{"reply":"Я сегодня тоже не на смене."}' } }],
+      });
+    };
+    const app = createApp({ apiKey: "test-key", fetcher });
+    const response = await request(app).post("/api/ai").send({ ...body, model: DEFAULT_MODEL });
+    expect(response.status).toBe(200);
+    expect(response.body.data.reply).toBe("Я сегодня тоже не на смене.");
   });
   it("never forwards missing consent, audio, or unavailable models", async () => {
     const fetcher = mockFetch();

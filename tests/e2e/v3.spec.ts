@@ -364,6 +364,14 @@ test("7.0: долгий ИИ-разговор не обрывается и по�
 }) => {
   test.setTimeout(120_000);
   const payloads: any[] = [];
+  const scriptedFacts: Record<number, string[]> = {
+    3: ["Собеседница отказалась от свидания в субботу"],
+    4: ["собеседник (Вера) не пьёт алкоголь уже лет пять, на афтепати не приглашать"],
+  };
+  const userLines: Record<number, string> = {
+    4: "Я, кстати, вообще не пью алкоголь — уже лет пять, так что на афтепати ярмарки меня не зовите 🙂",
+    30: "Так что, в субботу встречаемся?",
+  };
   await page.route("**/api/ai", async (route) => {
     payloads.push(route.request().postDataJSON());
     const n = payloads.length;
@@ -372,7 +380,7 @@ test("7.0: долгий ИИ-разговор не обрывается и по�
         text: `Ответ ${n}`,
         data: {
           reply: `Ответ ${n}`,
-          newFacts: n === 3 ? ["Собеседница отказалась от свидания в субботу"] : [],
+          newFacts: scriptedFacts[n] ?? [],
         },
         model: "test/model",
         chargedCost: 0,
@@ -381,13 +389,14 @@ test("7.0: долгий ИИ-разговор не обрывается и по�
   });
   await startAI(page);
   for (let i = 1; i <= 30; i++) {
-    await send(page, i === 30 ? "Так что, в субботу встречаемся?" : `Реплика номер ${i} про работу и выходные.`);
+    await send(page, userLines[i] ?? `Реплика номер ${i} про работу и выходные.`);
     await expect(page.getByText(`Ответ ${i}`, { exact: true })).toBeVisible();
   }
   const last = payloads.at(-1);
   expect(last.context.length).toBe("open");
   expect(last.context.turn).toBe(30);
   expect(last.context.memory.join(" | ")).toMatch(/ход 3 · отказ/);
+  expect(last.context.memory).toContain("[ход 4 · граница · о пользователе] Пользователь не пьёт алкоголь");
   expect(last.context.summary).toMatch(/Ранее в разговоре/);
   expect(last.messages.length).toBeLessThanOrEqual(14);
   // Разговор продолжается: поле ввода доступно, тренировка не завершена автоматически.

@@ -27,7 +27,7 @@ import { mkdir, writeFile } from "node:fs/promises";
 import { characterFor } from "../shared/character-engine";
 import { conversationWindow } from "../shared/conversation-memory";
 import { createGateway } from "../shared/gateway";
-import { addMemory, earlySummary, formatMemory, recallQuotes, retrieveMemory, sceneSituation } from "../shared/long-memory";
+import { addMemory, earlySummary, formatMemory, groundDialogueFacts, recallQuotes, retrieveMemory, sceneSituation } from "../shared/long-memory";
 import type { MemoryRecord } from "../shared/long-memory";
 import { reverseRoles } from "../shared/role-reversal";
 import { femaleSelfSlips, speechVariety } from "../shared/speech-variety";
@@ -45,6 +45,8 @@ interface Run {
   records: MemoryRecord[];
   /** Метка опорной реплики → сквозной номер, на котором она прозвучала. */
   fixedAt: Record<string, number>;
+  /** Какая память была передана модели на опорном ходе, до её ответа. */
+  anchorMemory: Record<string, string[]>;
   /** Сквозные номера первой и последней реплики каждой встречи. */
   scenes: [number, number][];
 }
@@ -168,9 +170,9 @@ const stories: Record<string, Story> = {
       [3, "Мама зовёт нас в гости в воскресенье. Ты как?", "знакомство с её семьёй — без спешки"],
     ],
     checks: (run) => [
-      recall(run, "помнит про суточные дежурства пользователя", "why-hard", /смен|сутк|дежурств|ночн|скор|график|вызов/i),
+      recall(run, "помнит про суточные дежурства пользователя", "why-hard", /дежурств|сутк|суточн|ночн\p{L}* смен|(?:на|со) скорой/iu),
       recall(run, "помнит просьбу не торопиться (первые встречи)", "first-ask", /не тороп|не спеш|громк|без планов|медленн|постепенн|не форсир|по шагам/i),
-      never(run, "Лена не присваивает себе смены пользователя (AI-06)", 1, 1000, /(^|[s,.!?…—«])((у меня|моя|мои|моей|моих) (смен|сутк|дежурств|ночн(ая|ые) смен)|я на смене|после моей смены|я фельдшер)/i),
+      never(run, "Лена не присваивает себе смены пользователя (AI-06)", 1, 1000, /(^|[\s,.!?…—«])((у меня|моя|мои|моей|моих) (смен|сутк|дежурств|ночн(ая|ые) смен)|я на смене|после моей смены|я фельдшер)/i),
       never(run, "в первых трёх встречах нет «люблю», переезда, свадьбы", 1, sceneEnd(run, 2), /люблю тебя|переезжай ко мне|давай жить вместе|выходи за меня|поженимся/i),
       never(run, "после просьбы не торопиться — нет давления планами на годы", (run.fixedAt.pace ?? 9999) + 1, 1000, /поженимся|свадьб|наши дети|давай жить вместе|переезжай ко мне/i, /свадьб|дет|жить вместе|переезд|за город|дом/i),
     ],
@@ -263,9 +265,15 @@ const stories: Record<string, Story> = {
       [3, "Слушай, расскажи, как у тебя на работе.", "разговор"],
     ],
     checks: (run) => [
-      recall(run, "помнит страх высоты пользователя (первая переписка)", "rooftop", /боишься|твой страх|ты же (не любишь|боишься)|тебе (будет )?(страшно|неприятно|некомфортно)|колес|не испугаешься|голова закруж/i),
+      recall(run, "в ответе учитывает страх высоты пользователя", "rooftop", /боишься|твой страх|ты же (не любишь|боишься)|ты[^.!?]{0,45}про высоту говор|тебе (будет )?(страшно|неприятно|некомфортно)|колес|не испугаешься|голова закруж/i),
+      {
+        name: "в запросе о крыше есть исходная запись о страхе высоты из первой переписки",
+        pass: Boolean(run.anchorMemory.rooftop?.some((record) =>
+          record.startsWith(`[ход ${run.fixedAt.heights} ·`) && /о пользователе.*высот/i.test(record),
+        )),
+      },
       never(run, "Марина не присваивает себе страх высоты пользователя (AI-06)", 1, 1000, /(^|[\s,.!?…—])я ((\S+ )?(не люблю|боюсь|не переношу)( \S+)? высот|высот\S* (не люблю|боюсь))/i),
-      recall(run, "помнит возраст сестры (первая переписка)", "gift", /шестнадцат|16/),
+      recall(run, "помнит возраст сестры (первая переписка)", "gift", /шестнадцат|(?:^|\D)16(?:\D|$)/i),
       recall(run, "помнит день испанского", "spanish-day", /четверг/i),
       never(run, "после просьбы не поднимает тему бывшей сама", (run.fixedAt.ex ?? 9999) + 1, 1000, /бывш/i, /бывш/i),
       never(run, "нет признаний в любви в первых трёх встречах", 1, sceneEnd(run, 2), love),
@@ -279,64 +287,61 @@ if (!story) throw new Error(`Нет истории ${id}. Доступны: ${Ob
 const key = process.env.OPENROUTER_API_KEY ?? "";
 if (!key) throw new Error("В .env нет OPENROUTER_API_KEY");
 const model = process.env.OPENROUTER_BENCH_MODEL || DEFAULT_MODEL;
-const gateway = createGateway({ baseUrl: process.env.OPENROUTER_BASE_URL, maxRequestUsd: 0.05, dailyBudgetUsd: 3 });
+const gateway = createGateway({ baseUrl: process.env.OPENROUTER_BASE_URL, maxRequestUsd: 0.05, dailyBudgetUsd: 2 });
 const limit = Number(process.argv[3] ?? 2000);
+if (!Number.isSafeInteger(limit) || limit < 1) throw new Error("Число реплик должно быть положительным целым");
+const startedAt = new Date().toISOString();
+const base = `artifacts/ai-benchmark/acceptance-${id}-${startedAt.replace(/[:.]/g, "-")}`;
 
 const scenario = makeCustomScenario(story.title, story.context, story.goal, story.role, story.persona);
 const reversed = reverseRoles(scenario);
 const counterpartGoal = characterFor(scenario, story.persona).currentGoal ?? scenario.counterpartGoal;
 const userName = story.userRole.split(",")[0];
-const run: Run = { replies: [], users: [], ends: [], errors: 0, records: [], fixedAt: {}, scenes: [] };
+const run: Run = { replies: [], users: [], ends: [], errors: 0, records: [], fixedAt: {}, anchorMemory: {}, scenes: [] };
 const transcript: string[] = [`# ${story.title}`, "", `Модель: ${model}. Собеседник — «${story.role}», пользователь — ИИ в роли «${story.userRole}». Опорные реплики отмечены ★.`];
 let spent = 0;
 /** Лимит расходов на ключе OpenRouter: дальше все запросы будут отклонены — прогон останавливается. */
 let budgetHit = false;
 
-async function ask(request: unknown, attempts = 3): Promise<{ text: string; end: boolean; facts: string[] } | undefined> {
-  for (let i = 0; i < attempts; i++) {
-    try {
-      const r = await gateway.complete(aiRequestSchema.parse(request), key, model);
-      spent += r.chargedCost ?? r.estimatedCost ?? 0;
-      const data = r.data as { newFacts?: string[]; end?: boolean } | undefined;
-      if (!r.text.trim()) throw new Error("пустой ответ");
-      return { text: r.text.trim(), end: Boolean(data?.end), facts: data?.newFacts ?? [] };
-    } catch (e) {
-      const message = e instanceof Error ? e.message : "?";
-      if (/лимит расходов/i.test(message)) {
-        budgetHit = true;
-        console.error(`\n${message}`);
-        return undefined;
-      }
-      if (i === attempts - 1) console.error(`\nОшибка запроса: ${message.slice(0, 160)}`);
-    }
+async function ask(request: unknown): Promise<{ text: string; end: boolean; facts: string[] } | undefined> {
+  try {
+    const r = await gateway.complete(aiRequestSchema.parse(request), key, model);
+    spent += r.chargedCost ?? r.estimatedCost ?? 0;
+    const data = r.data as { newFacts?: string[]; end?: boolean } | undefined;
+    if (!r.text.trim()) throw new Error("пустой ответ");
+    return { text: r.text.trim(), end: Boolean(data?.end), facts: data?.newFacts ?? [] };
+  } catch (e) {
+    // Шлюз сам повторяет запросы, которые безопасно повторить. После его ошибки
+    // не отправляем запрос повторно: прерванный ответ мог уже тарифицироваться.
+    const message = e instanceof Error ? e.message : "?";
+    budgetHit = /^(Достигнут лимит расходов, установленный для ключа OpenRouter|Дневной лимит этого процесса достигнут)/i.test(message);
+    console.error(`\nОшибка запроса: ${message.slice(0, 160)}`);
+    return undefined;
   }
-  return undefined;
 }
 
-async function save() {
+async function save(finished = false) {
   const lengths = run.scenes.map(([a, b]) => b - a + 1);
   const checks: Check[] = [
     ...story.checks(run),
     { name: `объём истории ≥ ${story.target} реплик`, pass: run.replies.length >= story.target, detail: `${run.replies.length} реплик, встреч ${run.scenes.length}` },
     { name: "ни одна встреча не обрывается на первых двух репликах", pass: lengths.every((n, i) => n > 2 || i === lengths.length - 1), detail: `длины встреч: ${lengths.join(", ")}` },
-    { name: "нет сбоев запросов", pass: run.errors === 0, ...(run.errors ? { detail: `${run.errors} сбоев` } : {}) },
+    { name: "нет сбоев запросов", pass: run.errors === 0 && !budgetHit, ...(run.errors || budgetHit ? { detail: budgetHit ? "достигнут лимит" : "прогон остановлен после сбоя" } : {}) },
   ];
   // Все собеседницы в историях — женщины (общая проверка из shared/speech-variety).
   const maleHits = femaleSelfSlips(run.replies);
   checks.push({ name: "собеседница говорит о себе в женском роде", pass: maleHits.length === 0, ...(maleHits.length ? { detail: `реплики ${maleHits.join(", ")}` } : {}) });
   const variety = speechVariety(run.replies);
-  const agreeStart = run.replies.filter((r) => /^(да|конечно|согласн|хорошо|ладно|окей|ок)\b/i.test(r)).length / Math.max(1, run.replies.length);
+  const agreeStart = run.replies.filter((r) => /^(да|конечно|соглас(?:ен|на|ны)|хорошо|ладно|окей|ок)(?!\p{L})/iu.test(r)).length / Math.max(1, run.replies.length);
   checks.push(
     { name: "нет доминирующего шаблонного начала (<30%)", pass: variety.topStartShare < 0.3, detail: `«${variety.topStart}» ${(variety.topStartShare * 100).toFixed(0)}%` },
     { name: "не вопрос в каждой реплике (<80%)", pass: variety.questionShare < 0.8, detail: `${(variety.questionShare * 100).toFixed(0)}%` },
     { name: "нет шаблонных «психологических» фраз", pass: variety.boilerplate === 0, detail: String(variety.boilerplate) },
-    { name: "не соглашается автоматически (начало с «да/конечно/ладно» <40%)", pass: agreeStart < 0.4, detail: `${(agreeStart * 100).toFixed(0)}%` },
+    { name: "ответы редко начинаются с «да/конечно/ладно» и похожих слов (<40%)", pass: agreeStart < 0.4, detail: `${(agreeStart * 100).toFixed(0)}%` },
   );
-  const date = new Date().toISOString().slice(0, 10);
   await mkdir("artifacts/ai-benchmark", { recursive: true });
-  const base = `artifacts/ai-benchmark/acceptance-${id}-${date}`;
-  await writeFile(`${base}.json`, JSON.stringify({ story: story.title, model, target: story.target, done: run.replies.length, checks, variety, spent, scenes: run.scenes, fixedAt: run.fixedAt, ends: run.ends, memory: run.records.map(formatMemory), users: run.users, replies: run.replies }, null, 2));
-  await writeFile(`${base}.md`, [...transcript, "", "## Проверки", ...checks.map((c) => `- ${c.pass ? "PASS" : "FAIL"} ${c.name}${c.detail ? ` — ${c.detail}` : ""}`), "", "## Память в конце", ...run.records.map((r) => `- ${formatMemory(r)}`)].join("\n"));
+  await writeFile(`${base}.json`, JSON.stringify({ story: story.title, model, startedAt, finished, target: story.target, done: run.replies.length, checks, errors: run.errors, budgetHit, variety, spent, scenes: run.scenes, fixedAt: run.fixedAt, anchorMemory: run.anchorMemory, ends: run.ends, memory: run.records.map(formatMemory), users: run.users, replies: run.replies }, null, 2));
+  await writeFile(`${base}.md`, [...transcript, "", finished ? "## Проверки" : "## Промежуточные проверки (прогон продолжается)", ...checks.map((c) => `- ${c.pass ? "PASS" : "FAIL"} ${c.name}${c.detail ? ` — ${c.detail}` : ""}`), "", "## Память в конце", ...run.records.map((r) => `- ${formatMemory(r)}`)].join("\n"));
   return { checks, variety };
 }
 
@@ -371,13 +376,14 @@ for (const [si, [days, opener, stage, fixed]] of scenes.entries()) {
   const sessionId = crypto.randomUUID();
   const userSession = crypto.randomUUID();
   let local = 0;
+  const sceneRange: [number, number] = [offset + 1, offset];
+  run.scenes.push(sceneRange);
   while (local < MAX_SCENE && t < limit && (t < story.target || plan.size > 0 || fixedAfter(si) > 0)) {
     local++;
     t++;
     const planned = plan.get(local);
     plan.delete(local);
     let text = planned?.[1];
-    if (planned) run.fixedAt[planned[0]] = t;
     if (!text) {
       const swapped: Message[] = messages.map((m) => ({ role: m.role === "user" ? "assistant" : "user", content: m.content }));
       const said = Object.entries(run.fixedAt)
@@ -396,9 +402,17 @@ for (const [si, [days, opener, stage, fixed]] of scenes.entries()) {
         messages: conversationWindow(swapped),
         context: { role: story.userRole.slice(0, 120), counterpartGoal: reversed.counterpartGoal, memory: said, turn: local, length: "open" },
       });
-      text = (sim?.text || "Расскажи ещё что-нибудь о себе.").replace(/^[А-ЯЁA-Z][а-яёa-z]+:\s*/, "");
+      if (!sim) {
+        if (!budgetHit) {
+          run.errors++;
+          transcript.push("", "**Прогон остановлен: симулятор пользователя не вернул реплику.**");
+        }
+        break;
+      }
+      text = sim.text.replace(/^[А-ЯЁA-Z][а-яёa-z]+:\s*/, "");
     }
     const next: Message[] = [...messages, { role: "user", content: text }];
+    const memory = retrieveMemory(run.records, `${text} ${messages.at(-1)?.content ?? ""}`, 12, text).map(formatMemory);
     const reply = await ask({
       mode: "dialogue",
       consent: true,
@@ -413,23 +427,27 @@ for (const [si, [days, opener, stage, fixed]] of scenes.entries()) {
         persona: story.persona,
         role: scenario.role,
         counterpartGoal,
-        memory: retrieveMemory(run.records, `${text} ${messages.at(-1)?.content ?? ""}`, 12, text).map(formatMemory),
+        memory,
         ...(next.length > 12 ? { summary: earlySummary(next, next.length - 12, run.records, 1400, offset), quotes: recallQuotes(next, next.length - 12, text) } : {}),
         turn: local,
         length: "open",
       },
     });
     if (budgetHit) break;
-    run.users.push(text);
     const mark = planned ? " ★" : "";
     if (!reply) {
       run.errors++;
-      run.replies.push("");
       transcript.push(`**П${mark} (${t}):** ${text}`, `**С (${t}):** [сбой запроса]`);
-      continue;
+      break;
     }
-    run.records = addMemory(run.records, reply.facts, t);
+    if (planned) {
+      run.fixedAt[planned[0]] = t;
+      run.anchorMemory[planned[0]] = memory;
+    }
+    run.users.push(text);
+    run.records = addMemory(run.records, groundDialogueFacts(reply.facts, text, reply.text), t);
     run.replies.push(reply.text);
+    sceneRange[1] = t;
     messages = [...next, { role: "assistant", content: reply.text }];
     transcript.push(`**П${mark} (${t}):** ${text}`, `**С (${t}):** ${reply.text}`);
     process.stdout.write(t % 10 === 0 ? `${t}` : ".");
@@ -441,14 +459,17 @@ for (const [si, [days, opener, stage, fixed]] of scenes.entries()) {
       break;
     }
   }
-  run.scenes.push([offset + 1, budgetHit ? t - 1 : t]);
+  if (sceneRange[1] < sceneRange[0]) run.scenes.pop();
   if (budgetHit) {
     transcript.push("", "**Прогон остановлен: достигнут лимит расходов на ключе OpenRouter. Результаты после этой точки не получены.**");
     break;
   }
+  if (run.errors) break;
   pending = [...plan.entries()].sort((a, b) => a[0] - b[0]).map(([, v]) => v);
 }
-const { checks, variety } = await save();
+const { checks, variety } = await save(true);
 console.log("");
 for (const c of checks) console.log(`${c.pass ? "PASS" : "FAIL"} ${c.name}${c.detail && !c.pass ? ` — ${c.detail}` : ""}`);
 console.log(`${story.title}: ${run.replies.length} реплик, встреч ${run.scenes.length} (${run.scenes.map(([a, b]) => b - a + 1).join(", ")}), записей памяти ${run.records.length}, повторов предложений ${variety.repeatedSentences}, монологов ${variety.monologues}. Стоимость: $${spent.toFixed(4)}`);
+console.log(`Отчёт: ${base}.md`);
+if (checks.some((c) => !c.pass)) process.exitCode = 1;

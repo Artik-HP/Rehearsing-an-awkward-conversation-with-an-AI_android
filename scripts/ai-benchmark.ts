@@ -10,7 +10,7 @@
 import "dotenv/config";
 import { mkdir, writeFile } from "node:fs/promises";
 import { createGateway } from "../shared/gateway";
-import { addMemory, earlySummary, formatMemory, retrieveMemory } from "../shared/long-memory";
+import { addMemory, earlySummary, formatMemory, groundDialogueFacts, retrieveMemory } from "../shared/long-memory";
 import type { MemoryRecord } from "../shared/long-memory";
 import { conversationWindow } from "../shared/conversation-memory";
 import { aiRequestSchema, DEFAULT_MODEL } from "../shared/types";
@@ -122,7 +122,9 @@ cases.push(
   },
 );
 const report: Record<string, unknown>[] = [];
+const stamp = new Date().toISOString().replace(/[:.]/g, "-");
 let spent = 0;
+let failed = false;
 for (const c of cases) {
   const scenario = scenarios.find((s) => s.id === c.scenarioId);
   if (!scenario) throw new Error(`Нет сценария ${c.scenarioId}`);
@@ -156,17 +158,19 @@ for (const c of cases) {
     const r = await gateway.complete(request, key, model);
     spent += r.chargedCost ?? r.estimatedCost ?? 0;
     const data = r.data as { newFacts?: string[] } | undefined;
-    records = addMemory(records, data?.newFacts ?? [], t);
+    records = addMemory(records, groundDialogueFacts(data?.newFacts ?? [], text, r.text), t);
     replies.push(r.text);
     messages = [...next, { role: "assistant", content: r.text }];
     process.stdout.write(".");
   }
   const results = c.checks.map((ch) => ({ name: ch.name, turn: ch.turn, reply: replies[ch.turn - 1], pass: ch.test(replies[ch.turn - 1] ?? "", replies) }));
+  failed ||= results.some((result) => !result.pass);
   const boiler = replies.filter((x) => boilerplate.test(x)).length;
-  report.push({ id: c.id, model, results, boilerplateReplies: boiler, memory: records.map(formatMemory), replies });
+  report.push({ id: c.id, model, results, boilerplateReplies: boiler, memory: records.map(formatMemory), users: c.turns, replies });
   console.log(`\n${c.id}: ${results.map((x) => `${x.pass ? "PASS" : "FAIL"} ${x.name}`).join("; ")}; шаблонных фраз: ${boiler}`);
 }
 await mkdir("artifacts/ai-benchmark", { recursive: true });
-const file = `artifacts/ai-benchmark/${model.replace(/\W+/g, "_")}-${new Date().toISOString().slice(0, 10)}.json`;
+const file = `artifacts/ai-benchmark/${model.replace(/\W+/g, "_")}-${stamp}.json`;
 await writeFile(file, JSON.stringify({ model, spentUsd: spent, report }, null, 2));
 console.log(`Учтённая стоимость: $${spent.toFixed(5)} · отчёт: ${file}`);
+if (failed) process.exitCode = 1;

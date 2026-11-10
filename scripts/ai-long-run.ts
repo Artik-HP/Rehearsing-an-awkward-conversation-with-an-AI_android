@@ -7,7 +7,7 @@
 import "dotenv/config";
 import { mkdir, writeFile } from "node:fs/promises";
 import { createGateway } from "../shared/gateway";
-import { addMemory, earlySummary, formatMemory, recallQuotes, retrieveMemory } from "../shared/long-memory";
+import { addMemory, earlySummary, formatMemory, groundDialogueFacts, recallQuotes, retrieveMemory } from "../shared/long-memory";
 import type { MemoryRecord } from "../shared/long-memory";
 import { conversationWindow } from "../shared/conversation-memory";
 import { speechVariety } from "../shared/speech-variety";
@@ -19,6 +19,8 @@ const key = process.env.OPENROUTER_API_KEY ?? "";
 if (!key) throw new Error("В .env нет OPENROUTER_API_KEY");
 const model = process.env.OPENROUTER_BENCH_MODEL || DEFAULT_MODEL;
 const total = Number(process.argv[2] ?? 60);
+if (!Number.isSafeInteger(total) || total < 1) throw new Error("Число реплик должно быть положительным целым");
+const stamp = new Date().toISOString().replace(/[:.]/g, "-");
 const gateway = createGateway({ baseUrl: process.env.OPENROUTER_BASE_URL, maxRequestUsd: 0.05, dailyBudgetUsd: 1 });
 // Сцена, где разговор на 60+ реплик естествен: никто не торопится уйти.
 const scenario = makeCustomScenario(
@@ -86,7 +88,7 @@ for (let t = 1; t <= total; t++) {
   spent += r.chargedCost ?? r.estimatedCost ?? 0;
   const data = r.data as { newFacts?: string[]; end?: boolean } | undefined;
   if (data?.end) ends++;
-  records = addMemory(records, data?.newFacts ?? [], t);
+  records = addMemory(records, groundDialogueFacts(data?.newFacts ?? [], text, r.text), t);
   replies.push(r.text);
   messages = [...next, { role: "assistant", content: r.text }];
   process.stdout.write(t % 10 === 0 ? `${t}` : ".");
@@ -104,4 +106,6 @@ console.log("");
 for (const c of checks) console.log(`${c.pass ? "PASS" : "FAIL"} ${c.name}`);
 console.log(`Разнообразие: самое частое начало «${variety.topStart}» — ${(variety.topStartShare * 100).toFixed(0)}%, вопросы ${(variety.questionShare * 100).toFixed(0)}%, монологов ${variety.monologues}, повторов предложений ${variety.repeatedSentences}. Записей памяти: ${records.length}. Стоимость: $${spent.toFixed(4)}`);
 await mkdir("artifacts/ai-benchmark", { recursive: true });
-await writeFile(`artifacts/ai-benchmark/long-run-${total}-${new Date().toISOString().slice(0, 10)}.json`, JSON.stringify({ model, total, checks, variety, spent, memory: records.map(formatMemory), replies }, null, 2));
+const users = messages.filter((message) => message.role === "user").map((message) => message.content);
+await writeFile(`artifacts/ai-benchmark/long-run-${total}-${stamp}.json`, JSON.stringify({ model, total, checks, variety, spent, memory: records.map(formatMemory), users, replies }, null, 2));
+if (checks.some((check) => !check.pass)) process.exitCode = 1;

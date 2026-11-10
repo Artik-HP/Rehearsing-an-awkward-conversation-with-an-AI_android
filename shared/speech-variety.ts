@@ -23,10 +23,17 @@ const boiler = /я понимаю твои чувства|благодарю з�
  * «пока я сам начну гадать» — приёмочные истории 7.0.1). Между «я» и словом допускаются
  * до двух слов. Возвращает номера реплик (с 1). Эвристика: ловит частые формы, не все.
  */
-const maleForms = "был|знал|сказал|понял|думал|хотел|сделал|пришёл|пришел|рад|готов|уверен|согласен|устал|заметил|видел|забыл|благодарен|должен|виноват|доволен|свободен|занят|удивлён|удивлен|обязан|счастлив|спокоен|прав|сам";
+const maleForms = "был|знал|сказал|понял|думал|хотел|сделал|пришёл|пришел|рад|готов|уверен|согласен|устал|заметил|видел|забыл|благодарен|должен|виноват|доволен|свободен|занят|удивлён|удивлен|обязан|счастлив|спокоен|прав|сам|терпелив(?:ый)?";
 const maleSelf = new RegExp(`(^|[\\s,.!?…—«(])я( [а-яё]+){0,2} (${maleForms})(?=[\\s,.!?…»)]|$)`, "iu");
+const maleAcknowledgement = /(?:^|[.!?…]\s+)(?:(?:да|ага|ладно|ок(?:ей)?),?\s+)?(?:понял|услышал|согласен)(?=[,.:…]|$)/iu;
+
 export function femaleSelfSlips(replies: readonly string[]): number[] {
-  return replies.map((r, i) => (maleSelf.test(r.replace(/ё/g, "ё")) ? i + 1 : 0)).filter(Boolean);
+  return replies
+    .map((reply, i) => {
+      const ownWords = reply.replace(/«[^»]*»|“[^”]*”|"[^"]*"/gu, "…");
+      return maleSelf.test(ownWords) || maleAcknowledgement.test(ownWords) ? i + 1 : 0;
+    })
+    .filter(Boolean);
 }
 export function speechVariety(replies: readonly string[]): VarietyReport {
   const starts = new Map<string, number>();
