@@ -288,7 +288,11 @@ describe("7.0: несколько встреч — сквозная нумера
   });
   it("формулировка следующей сцены общая для приложения и прогонов", () => {
     expect(sceneSituation("Кафе у набережной.")).toBe("Кафе у набережной.");
-    expect(sceneSituation("Кафе у набережной.", { scene: 2, days: 3 })).toMatch(/^Сцена 2\. Прошло 3 дн\. .*Кафе у набережной\.$/);
+    const situation = sceneSituation("Кафе у набережной.", { scene: 5, days: 3 });
+    expect(situation).toMatch(/^Сцена 5\. Прошло 3 дн\. .*Кафе у набережной\.$/);
+    expect(situation).toContain("Сама пауза между сценами не устанавливает, общались ли вы в эти дни");
+    const longContext = "К".repeat(2000);
+    expect(sceneSituation(longContext, { scene: 5, days: 3 }).endsWith(longContext)).toBe(true);
   });
 });
 

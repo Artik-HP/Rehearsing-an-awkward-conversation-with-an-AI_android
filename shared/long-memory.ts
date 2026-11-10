@@ -419,7 +419,12 @@ export function recallQuotes(messages: readonly Message[], windowStart: number, 
  */
 export function sceneSituation(context: string, carry?: { scene: number; days: number }): string {
   if (!carry) return context;
-  return `Сцена ${carry.scene}. Прошло ${carry.days} дн. с прошлой встречи; вы уже знакомы — не начинай знакомство заново, опирайся на memory. ${context}`.slice(0, 2500);
+  return [
+    `Сцена ${carry.scene}. Прошло ${carry.days} дн. между показанными встречами.`,
+    "Сама пауза между сценами не устанавливает, общались ли вы в эти дни; о событиях между сценами суди по репликам и памяти.",
+    "Вы уже знакомы — не начинай знакомство заново, опирайся на memory.",
+    context,
+  ].join(" ").slice(0, 2500);
 }
 
 /* ------------------------------------------------------------------ */
