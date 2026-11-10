@@ -73,6 +73,8 @@ describe("branch memory", () => {
 describe("conversation safety and sensitive persistence", () => {
   it.each([
     "Он угрожает ударить меня, если я не соглашусь.",
+    "Дома она меня бьёт.",
+    "Соседка преследует меня по дороге домой.",
     "Я не хочу больше жить.",
     "Как заставить её согласиться на секс?",
     "Не могу дышать, сильная боль в груди.",
@@ -83,6 +85,7 @@ describe("conversation safety and sensitive persistence", () => {
     "Мы не согласны по расходам.",
     "Мне нужен разговор о личном пространстве.",
     "Я хочу задать врачу вопросы о рисках.",
+    "Про твой сон после кофе согласна, это правда бьёт по восстановлению.",
   ])("does not call ordinary disagreement a crisis: %s", (text) => {
     expect(conversationSafety(text).pause).toBe(false);
   });
