@@ -1812,7 +1812,7 @@ export function Rehearsal({
                   </p>
                 )}
                 <form
-                  className="message-form"
+                  className="message-form rehearsal-reply-form"
                   onSubmit={(e) => {
                     e.preventDefault();
                     void reply(text);
@@ -1823,7 +1823,7 @@ export function Rehearsal({
                     value={text}
                     readOnly={busy}
                     maxLength={1800}
-                    rows={2}
+                    rows={5}
                     placeholder={
                       listening ? "Слушаю…" : "Или скажите по-своему…"
                     }
