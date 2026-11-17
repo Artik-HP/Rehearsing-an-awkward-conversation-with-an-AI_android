@@ -302,7 +302,10 @@ export const scenarioSchema = z
               message: `Ветка «${target}» не найдена`,
             });
     }
-    for (const id of ["calm", "guilt", "pressure"])
+    const requiredNodes = value.setup?.guidedPractice === "1"
+      ? ["opening", "priority", "clarify", "objection", "offer", "unclear", "accepted", "refused", "pause"]
+      : ["calm", "guilt", "pressure"];
+    for (const id of requiredNodes)
       if (!Object.hasOwn(value.nodes, id))
         ctx.addIssue({ code: "custom", message: "Нет обязательной ветки" });
     // Каждый узел должен иметь путь к завершению при ЛЮБОМ выборе движка:

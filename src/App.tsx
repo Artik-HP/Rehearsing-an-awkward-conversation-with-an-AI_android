@@ -46,8 +46,8 @@ import type { Branch, Difficulty, Message, Scenario } from "../shared/types";
 import { makeCustomScenario } from "./domain/engine";
 import { personas } from "../shared/simulation";
 import { defaults, readPreferences } from "./lib/preferences";
-import { clearDraft, loadDraft } from "./lib/draft";
 import type { Draft } from "./lib/draft";
+import type { DraftSummary } from "./lib/storage";
 import type { Preferences } from "./lib/preferences";
 import { download, duration, readableDate, storage } from "./lib/storage";
 import type { Attempt, Favorite } from "./lib/storage";
@@ -61,11 +61,14 @@ import { difficultyLabels } from "./domain/labels";
 import { outcomeLabels } from "./domain/analysis";
 import type { StartOptions } from "./pages/Modes";
 import { QuickPreparation } from "./components/QuickPreparation";
+import { buildGuidedScenario } from "./domain/guided-practice";
 import { Onboarding, shouldShowOnboarding } from "./components/Onboarding";
 import { versionLabel } from "./lib/app-version";
 import { openGuide } from "./components/HelpTip";
 
-const Rehearsal = lazy(() => import("./components/Rehearsal").then((module) => ({ default: module.Rehearsal })));
+const loadRehearsal = () => import("./components/Rehearsal");
+type RehearsalScreen = Awaited<ReturnType<typeof loadRehearsal>>["Rehearsal"];
+const PrepareConversation = lazy(() => import("./components/PrepareConversation").then((module) => ({ default: module.PrepareConversation })));
 const Modes = lazy(() => import("./pages/Modes").then((module) => ({ default: module.Modes })));
 const Progress = lazy(() => import("./pages/Progress").then((module) => ({ default: module.Progress })));
 const Drills = lazy(() => import("./pages/Drills").then((module) => ({ default: module.Drills })));
@@ -90,6 +93,7 @@ type Page =
   | "jobs"
   | "help"
   | "practice";
+type PracticeOptions = StartOptions & { resume?: Message[]; draft?: Draft; initialInput?: string };
 const navigation: { id: Page; label: string; icon: LucideIcon }[] = [
   { id: "home", label: dictionaries.ru.home, icon: House },
   { id: "catalog", label: dictionaries.ru.catalog, icon: BookOpen },
@@ -217,14 +221,18 @@ export default function App() {
     return () => { active = false; };
   }, []);
   const [prefs, setPrefs] = useState<Preferences>(readPreferences);
-  const [draft, setDraft] = useState(loadDraft);
+  const [drafts, setDrafts] = useState<DraftSummary[]>([]);
+  const [draftListError, setDraftListError] = useState(false);
+  const draft = drafts[0];
   const [onboarding, setOnboarding] = useState(shouldShowOnboarding);
   const [selected, setSelected] = useState<Scenario | null>(null);
+  const [PracticeScreen, setPracticeScreen] = useState<RehearsalScreen>();
+  const practiceLaunch = useRef(0);
   const [initialAttempt, setInitialAttempt] = useState<Attempt>();
   const [practiceMode, setPracticeMode] = useState<"offline" | "ai">("offline");
   const [practiceKey, setPracticeKey] = useState(0);
   const [practiceOptions, setPracticeOptions] = useState<
-    StartOptions & { resume?: Message[]; draft?: Draft }
+    PracticeOptions
   >({});
   const [attempts, setAttempts] = useState<Attempt[]>([]);
   const [favorites, setFavorites] = useState<Favorite[]>([]);
@@ -249,6 +257,7 @@ export default function App() {
     useState<ServiceWorkerRegistration | null>(null);
   const [installPrompt, setInstallPrompt] = useState<any>(null);
   const [quick, setQuick] = useState(false);
+  const [preparing, setPreparing] = useState(false);
   const main = useRef<HTMLElement>(null);
   const notify = (message: string) => setToast(message);
   const refresh = async () => {
@@ -340,24 +349,46 @@ export default function App() {
     window.scrollTo(0, 0);
     if (["favorites", "history", "catalog"].includes(value)) void refresh();
   }
-  // Черновик перечитывается при возврате на главную.
+  async function refreshDrafts() {
+    try {
+      setDrafts(await storage.drafts());
+      setDraftListError(false);
+    } catch {
+      setDraftListError(true);
+    }
+  }
   useEffect(() => {
-    if (page === "home") setDraft(loadDraft());
+    if (page === "home") void refreshDrafts();
   }, [page]);
   function start(
     scenario: Scenario,
     attempt?: Attempt,
     mode?: "offline" | "ai",
-    options: StartOptions & { resume?: Message[]; draft?: Draft } = {},
+    options: PracticeOptions = {},
+    screen = PracticeScreen,
   ) {
-    setPracticeMode(
-      options.mode ?? mode ?? (prefs.preferAI ? "ai" : "offline"),
-    );
-    setPracticeOptions(options);
-    setSelected(scenario);
-    setInitialAttempt(attempt);
-    setPracticeKey((n) => n + 1);
-    navigate("practice");
+    const launch = ++practiceLaunch.current;
+    const origin = location.hash;
+    const open = () => {
+      setPracticeMode(options.mode ?? mode ?? (prefs.preferAI ? "ai" : "offline"));
+      setPracticeOptions(options);
+      setSelected(scenario);
+      setInitialAttempt(attempt);
+      setPracticeKey((n) => n + 1);
+      navigate("practice");
+    };
+    if (screen) {
+      if (screen !== PracticeScreen) setPracticeScreen(() => screen);
+      open();
+      return;
+    }
+    void loadRehearsal().then(({ Rehearsal }) => {
+      if (launch !== practiceLaunch.current || origin !== location.hash) return;
+      setPracticeScreen(() => Rehearsal);
+      open();
+    }).catch(() => {
+      if (launch === practiceLaunch.current) notify("Не удалось загрузить экран репетиции. Попробуйте ещё раз.");
+    });
   }
   const update = (value: Partial<Preferences>) =>
     setPrefs((current) => ({ ...current, ...value }));
@@ -373,6 +404,9 @@ export default function App() {
   );
   async function clear() {
     await storage.clear();
+    setDrafts([]);
+    setDraftListError(false);
+    setPracticeOptions({});
     window.dispatchEvent(new Event("rehearsal-data-cleared"));
     await secrets.clear();
     localStorage.removeItem("rehearsal-settings");
@@ -383,8 +417,30 @@ export default function App() {
     setSelected(null);
     setInitialAttempt(undefined);
     notify(
-      "История, записи, фразы, сценарии, настройки и личный ключ удалены.",
+      "История, черновик, записи, фразы, сценарии, настройки и личный ключ удалены.",
     );
+  }
+  async function resumeDraft(id: string) {
+    const launch = ++practiceLaunch.current;
+    const origin = location.hash;
+    try {
+      const [stored, view] = await Promise.all([storage.draft(id), PracticeScreen ? undefined : loadRehearsal()]);
+      if (launch !== practiceLaunch.current || origin !== location.hash) return;
+      if (!stored) throw new Error("Черновик недоступен.");
+      start(stored.scenario, undefined, stored.mode, {
+        difficulty: stored.difficulty, resume: stored.messages, carry: stored.carry, draft: stored,
+      }, view?.Rehearsal ?? PracticeScreen);
+    } catch {
+      if (launch === practiceLaunch.current) notify("Не удалось открыть черновик. Попробуйте ещё раз.");
+    }
+  }
+  async function deleteDraft(id: string) {
+    try {
+      await storage.deleteDraft(id);
+      await refreshDrafts();
+    } catch {
+      notify("Не удалось удалить черновик.");
+    }
   }
   async function exportText() {
     await download(
@@ -602,6 +658,9 @@ export default function App() {
                   >
                     Начать репетицию
                   </button>
+                  <button className="button primary" onClick={() => setPreparing(true)}>
+                    Подготовить разговор
+                  </button>
                   <div className="hero-footnote">
                     <ShieldCheck size={14} />
                     Без оценок. В вашем темпе. Можно без интернета.
@@ -609,38 +668,44 @@ export default function App() {
                 </div>
                 <ConversationArt />
               </section>
+              {draftListError && <p role="alert">Не удалось загрузить черновики. <button className="text-button" onClick={() => void refreshDrafts()}>Повторить</button></p>}
               {draft && (
                 <section className="surface draft-card" aria-label="Незавершённая репетиция">
                   <div>
                     <strong>Продолжить репетицию</strong>
                     <p>
-                      «{draft.scenario.title}» · реплик:{" "}
-                      {draft.messages.filter((m) => m.role === "user").length}
+                      «{draft.title}» · встреча {draft.scene} · {draft.mode === "ai" ? "ИИ" : "автономно"} · реплик: {draft.turns} · {readableDate(draft.date)}
                     </p>
                   </div>
                   <button
                     className="button primary"
-                    onClick={() =>
-                      start(draft.scenario, undefined, draft.mode, {
-                        difficulty: draft.difficulty,
-                        resume: draft.messages,
-                        carry: draft.carry,
-                        draft,
-                      })
-                    }
+                    onClick={() => void resumeDraft(draft.id)}
                   >
                     Продолжить
                   </button>
                   <button
                     className="button subtle"
-                    onClick={() => {
-                      clearDraft();
-                      setDraft(undefined);
-                    }}
+                    onClick={() => void deleteDraft(draft.id)}
                   >
                     Удалить черновик
                   </button>
                 </section>
+              )}
+              {drafts.length > 1 && (
+                <details className="surface other-drafts">
+                  <summary>Другие черновики ({drafts.length - 1})</summary>
+                  <ul>
+                    {drafts.slice(1).map((item) => (
+                      <li key={item.id}>
+                        <p><strong>{item.title}</strong> · встреча {item.scene} · {item.mode === "ai" ? "ИИ" : "автономно"} · {readableDate(item.date)}</p>
+                        <div className="button-row">
+                          <button className="button subtle" onClick={() => void resumeDraft(item.id)}>Продолжить «{item.title}»</button>
+                          <button className="text-button danger" onClick={() => void deleteDraft(item.id)}>Удалить «{item.title}»</button>
+                        </div>
+                      </li>
+                    ))}
+                  </ul>
+                </details>
               )}
               <section className="home-studios" aria-label="Главные разделы">
                 <article className="surface studio">
@@ -827,7 +892,6 @@ export default function App() {
               <footer>
                 <ShieldCheck size={14} /> Ваши слова принадлежат вам.
                 <span>Репетиция — пространство для практики.</span>
-                <span className="app-version">{versionLabel()}</span>
               </footer>
             </>
           )}
@@ -901,13 +965,7 @@ export default function App() {
                           if (confirm("Удалить собственный сценарий?"))
                             void storage
                               .remove("scenarios", scenario.id)
-                              .then(() => {
-                                // 7.0 §28 тест 8: вместе со сценарием уходит и его незавершённый черновик с памятью.
-                                if (loadDraft()?.scenario.id === scenario.id) {
-                                  clearDraft();
-                                  setDraft(undefined);
-                                }
-                              })
+                              .then(refreshDrafts)
                               .then(refresh)
                               .catch(() =>
                                 notify("Не удалось удалить сценарий."),
@@ -998,8 +1056,8 @@ export default function App() {
               }
             />
           )}
-          {page === "practice" && selected && (
-            <Rehearsal
+          {page === "practice" && selected && PracticeScreen && (
+            <PracticeScreen
               key={practiceKey}
               scenario={selected}
               prefs={prefs}
@@ -1012,11 +1070,25 @@ export default function App() {
                 practiceOptions.difficulty as Difficulty | undefined
               }
               resume={practiceOptions.resume}
+              initialInput={practiceOptions.initialInput}
               initialTrainingMode={practiceOptions.trainingMode}
               extras={practiceOptions.extras as DoctorExtras | undefined}
               onSaved={() => void refresh()}
               carry={practiceOptions.carry}
               resumeDraft={practiceOptions.draft}
+              onTransfer={
+                selected.setup?.guidedPractice === "1" && scenarios.length
+                  ? (usedCondition) => {
+                    const target = scenarios.find((scenario) => scenario.id === (
+                      selected.category === "Романтические отношения" ? "work-overload" : "partner-v3-cancelled-weekend"
+                    ));
+                    if (!target) return;
+                    const guided = buildGuidedScenario(target, target.goal);
+                    guided.setup = { ...guided.setup, guidedTransfer: usedCondition ? "yes" : "no" };
+                    start(guided, undefined, "offline");
+                  }
+                  : undefined
+              }
               onNextScene={(carry) => start(selected, undefined, "ai", { difficulty: practiceOptions.difficulty, trainingMode: practiceOptions.trainingMode, carry })}
               onRetrain={(resume) =>
                 start(selected, undefined, "offline", {
@@ -1243,7 +1315,7 @@ export default function App() {
           )}
           </Suspense>
         </main>
-        <div className="developer-credit">разработчик Artik_HP</div>
+        <div className="developer-credit">разработчик Artik_HP · {versionLabel()}</div>
       </div>
       <nav className="mobile-nav" aria-label="Мобильная навигация">
         {(["home", "catalog", "modes", "history", "progress"] as Page[])
@@ -1291,6 +1363,18 @@ export default function App() {
             start(scenario);
           }}
         />
+      )}
+      {preparing && (
+        <Suspense fallback={null}>
+          <PrepareConversation
+            scenarios={[...scenarios, ...custom]}
+            onClose={() => setPreparing(false)}
+            onStart={(scenario, difficulty, initialInput) => {
+              setPreparing(false);
+              start(scenario, undefined, "offline", { difficulty, initialInput });
+            }}
+          />
+        </Suspense>
       )}
       {installPrompt && page === "settings" && (
         <div className="install-banner">

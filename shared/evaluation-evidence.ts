@@ -7,6 +7,11 @@ const normalize = (value: string) =>
     .replace(/[«»“”"']/g, "")
     .replace(/\s+/g, " ")
     .trim();
+export function evidenceIndex(messages: readonly Pick<Message, "role" | "content">[], quote: string, author: Message["role"]): number {
+  const target = normalize(quote);
+  if (target.length < 3) return -1;
+  return messages.findIndex((message) => message.role === author && normalize(message.content).includes(target));
+}
 /** Quotes attributed to the user must occur in an actual user message. This does not certify interpretations. */
 export function groundEvaluation(
   data: EvaluateOutput,

@@ -35,7 +35,8 @@ export function nextSpeaker(participants: readonly Participant[], userText: stri
   const text = norm(userText);
   const stem = (w: string) => norm(w).slice(0, Math.max(3, Math.min(5, w.length - 1)));
   const addressed = participants.filter((p) => {
-    const nameHit = new RegExp(`(^|[^а-яa-z])${stem(p.name)}`, "i").test(text);
+    const nameStem = stem(p.name).replace(/[.*+?^$${}()|[\]\\]/g, "\\$&");
+    const nameHit = new RegExp(`(^|[^а-яa-z])${nameStem}`, "i").test(text);
     const roleWord = norm(p.role).split(/\s+/).find((w) => w.length >= 4);
     const roleHit = roleWord ? text.includes(stem(roleWord)) : false;
     return nameHit || roleHit;

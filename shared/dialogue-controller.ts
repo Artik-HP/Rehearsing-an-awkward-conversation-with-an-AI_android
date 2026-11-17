@@ -56,7 +56,7 @@ export function dialogueChronicle(meetings: readonly DialogueMeeting[], records:
   if (!meetings.length) return undefined;
   return meetings.slice(-5).map((meeting) => {
     const events = records.filter((record) => record.turn >= meeting.firstTurn && record.turn <= meeting.lastTurn &&
-      record.status === "active" && record.source && ["event", "agreement", "promise", "refusal", "boundary"].includes(record.kind));
+      !record.revoked && record.status === "active" && record.source && ["event", "agreement", "promise", "refusal", "boundary"].includes(record.kind));
     const notes = events.slice(-2).map((record) => record.content.slice(0, 96)).join(" / ");
     return `Встреча ${meeting.scene}${meeting.place ? ` (${meeting.place})` : ""}${notes ? `: ${notes}` : ""}`;
   }).join(". ").slice(0, 600);
@@ -66,6 +66,42 @@ export interface DialoguePosition {
   historyId: string;
   branchId: string;
   scene: number;
+}
+
+function hiddenEvidence(records: readonly MemoryRecord[], speaker?: string) {
+  const hidden = records.filter((record) => record.revoked || (record.audience && (!speaker || !record.audience.includes(speaker))));
+  const ids = new Set(hidden.flatMap(({ source }) => source ? [source.messageId, source.corroboration?.messageId] : []));
+  const phrases = hidden.flatMap((record) => [record.content, record.source?.quote, record.source?.corroboration?.quote])
+    .filter((value): value is string => !!value && value.length >= 3)
+    .map((value) => value.toLocaleLowerCase());
+  const contains = (value: string) => {
+    if (!phrases.length) return false;
+    const text = value.toLocaleLowerCase();
+    return phrases.some((phrase) => text.includes(phrase));
+  };
+  return { ids, contains };
+}
+
+export function visibleDialogueRecords(
+  records: readonly MemoryRecord[],
+  speaker?: string,
+  historyId?: string,
+): MemoryRecord[] {
+  const hidden = hiddenEvidence(records, speaker);
+  return records.filter((record) =>
+    !record.revoked && !hidden.contains(record.content) &&
+    (!record.audience || (!!speaker && record.audience.includes(speaker))) &&
+    (!historyId || !record.source || record.source.historyId === historyId),
+  );
+}
+
+export function cloudVisibleHistory(history: readonly Message[], records: readonly MemoryRecord[], speaker?: string): Message[] {
+  const hidden = hiddenEvidence(records, speaker);
+  return history.map((message) => {
+    const redact = (message.id && hidden.ids.has(message.id)) || hidden.contains(message.content);
+    const name = speaker && message.role === "assistant" && message.speaker ? `${message.speaker}: ` : "";
+    return { ...message, content: name + (redact ? "[Фрагмент скрыт пользователем]" : message.content) };
+  });
 }
 
 function calendarDetails(text: string): string[] {
@@ -133,17 +169,27 @@ export function prepareDialogueTurn(
   user: Message,
   records: readonly MemoryRecord[],
   turnOffset = 0,
+  scope?: DialoguePosition,
 ): AIRequest {
-  const next = [...history, user];
+  const speaker = request.context?.speaker;
+  const hidden = hiddenEvidence(records, speaker);
+  const inherited = new Set(history.map((message) => message.id));
+  const visible = visibleDialogueRecords(records, speaker, scope?.historyId).filter(({ source }) =>
+    !scope || !source || source.branchId === scope.branchId ||
+    source.scene < scope.scene || inherited.has(source.messageId),
+  );
+  const safeHistory = cloudVisibleHistory(history, records, speaker);
+  const next = [...safeHistory, user];
   const windowStart = next.length - 12;
-  const selected = retrieveMemory(records, `${user.content} ${history.at(-1)?.content ?? ""}`, 12, user.content);
+  const selected = retrieveMemory(visible, `${user.content} ${safeHistory.at(-1)?.content ?? ""}`, 12, user.content);
   const ownLimits = selected.filter((record) => record.owner === "user" && record.status === "active");
   const userProposal = user.content.replace(/«[^»]*»|“[^”]*”|"[^"]*"/gu, " ");
   const boundary = proposal.test(userProposal) && !isHypothetical(userProposal) ? incompatibleOptions.find(({ option, boundary, exception }) =>
     option.test(userProposal) && !exception.test(userProposal) && ownLimits.some((record) => boundary.test(record.content)),
   ) : undefined;
   const userWords = stems(user.content);
-  const rememberedQuotes = selected.flatMap((record) => record.source && record.turn <= turnOffset
+  const rememberedQuotes = selected.flatMap((record) => record.source && record.turn <= turnOffset &&
+    !hidden.ids.has(record.source.messageId) && !hidden.contains(record.source.quote)
     ? [{ text: `[реплика ${record.turn}, ${record.source.author === "user" ? "пользователь" : "собеседник"}] «${record.source.quote}»`,
       relevance: [...stems(record.source.quote)].filter((word) => userWords.has(word)).length, turn: record.turn }]
     : []).sort((a, b) => b.relevance - a.relevance || b.turn - a.turn).slice(0, 2).map(({ text }) => text);
@@ -153,9 +199,10 @@ export function prepareDialogueTurn(
     messages: conversationWindow(next),
     context: {
       ...request.context,
+      ...(request.context?.chronicle && hidden.contains(request.context.chronicle) ? { chronicle: undefined } : {}),
       memory: selected.map((record) => formatContextMemory(record, turnOffset)),
       ...(boundary ? { revisitUserBoundary: boundary.type } : {}),
-      ...(windowStart > 0 ? { summary: earlySummary(next, windowStart, records, 1400, turnOffset) } : {}),
+      ...(windowStart > 0 ? { summary: earlySummary(next, windowStart, visible, 1400, turnOffset) } : {}),
       ...(quotes.length || rememberedQuotes.length ? { quotes: [...rememberedQuotes, ...quotes].slice(0, 3) } : {}),
     },
   };
@@ -177,9 +224,11 @@ export function rememberDialogueTurn(
     for (const { pattern, claim } of directBoundaries) if (pattern.test(text)) directFacts.add(claim);
   }
   const facts = new Set([...directFacts, ...groundDialogueFacts(candidates, user.content, reply.content)]);
+  const revoked = new Set(records.filter((record) => record.revoked).map((record) => record.content.toLocaleLowerCase()));
   const sources = new Map<string, MemorySource>();
   const unconfirmed = new Set<string>();
   const accepted = [...facts].filter((fact) => {
+    if (revoked.has(fact.toLocaleLowerCase())) return false;
     if (directFacts.has(fact) && user.id) {
       sources.set(fact, { ...position, messageId: user.id, author: user.role, quote: excerpt(text) });
       return true;
@@ -224,11 +273,19 @@ export function rememberDialogueTurn(
       ...position,
       messageId: message.id,
       author: message.role,
-      quote: excerpt(clause),
+      quote: excerpt(clause), speaker: message.speaker,
     });
     else unconfirmed.add(fact);
     // Пропускаем кандидата с новой датой/числом, если источник владельца её не содержит.
     return (!qualifiers.length && !lengths.length) || !!clause;
   });
-  return { facts: accepted, records: addMemory(records, accepted, turn, sources, unconfirmed) };
+  const nextRecords = addMemory(records, accepted, turn, sources, unconfirmed).map((record): MemoryRecord => {
+    if (record.turn !== turn || record.commitment || record.revoked || !record.source) return record;
+    if (record.kind === "agreement" && record.source.corroboration) return { ...record, commitment: "confirmed" };
+    const quote = record.source.quote;
+    if (commitmentQualifiers.some((pattern) => pattern.test(quote))) return { ...record, commitment: "conditional" };
+    if (jointOpening.test(quote) && !jointReply.test(quote)) return { ...record, commitment: "proposal" };
+    return record;
+  });
+  return { facts: accepted, records: nextRecords };
 }

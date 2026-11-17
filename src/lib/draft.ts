@@ -12,7 +12,7 @@ import type { DialogueCarry, DialogueSettings } from "../../shared/dialogue-cont
 import type { MemoryRecord } from "../../shared/long-memory";
 import type { Branch } from "./storage";
 
-const KEY = "rehearsal-draft";
+export const LEGACY_DRAFT_KEY = "rehearsal-draft";
 const level = z.enum(["low", "normal", "high"]);
 const dialogueSettings = z.object({
   difficulty: difficultySchema,
@@ -40,12 +40,14 @@ export interface Draft {
   branches?: Branch[];
   input?: string;
   cost?: number;
+  end?: "complete" | "safety";
+  sensitiveSaveConsent?: true;
 }
 type CompactMessage = Omit<Message, "memorySnapshot"> & {
   memorySnapshot?: { facts: number[]; twistCount: number; records?: number[] };
 };
 type CompactBranch = Omit<Branch, "messages"> & { messages: CompactMessage[] };
-interface PackedDraft extends Omit<Draft, "messages" | "branches"> {
+export interface PackedDraft extends Omit<Draft, "messages" | "branches"> {
   format: 2;
   messages: CompactMessage[];
   branches?: CompactBranch[];
@@ -70,7 +72,7 @@ function pool<T>(key: (value: T) => string) {
   };
   return { values, index };
 }
-function packDraft(draft: Draft): PackedDraft {
+export function packDraft(draft: Draft): PackedDraft {
   const { messages: rawMessages, branches: rawBranches, ...metadata } = draft;
   const known = packedMessages.get(rawMessages);
   if (known && known.branches === rawBranches) return { ...metadata, format: 2, ...known.packed };
@@ -115,17 +117,8 @@ export function shouldSaveDraft(opts: { privateMode: boolean; sensitive: boolean
   if (opts.privateMode || opts.finished || opts.replay || (opts.userTurns < 1 && !opts.hasInput)) return false;
   return !opts.sensitive || opts.sensitiveConsent;
 }
-export function saveDraft(draft: Draft): boolean {
+export function decodeDraft(stored: any): Draft | undefined {
   try {
-    localStorage.setItem(KEY, JSON.stringify(packDraft(draft)));
-    return true;
-  } catch {
-    return false;
-  }
-}
-export function loadDraft(): Draft | undefined {
-  try {
-    const stored = JSON.parse(localStorage.getItem(KEY) ?? "null");
     if (!stored || !Array.isArray(stored.messages)) return undefined;
     const raw = stored.format === 2 ? unpackDraft(stored) : stored as Draft;
     const scenario = scenarioSchema.safeParse(raw.scenario);
@@ -136,16 +129,17 @@ export function loadDraft(): Draft | undefined {
     if (!messages.length && !input) return undefined;
     const settings = dialogueSettings.safeParse(raw.settings).data;
     const carry = raw.carry ? { ...raw.carry, settings: dialogueSettings.safeParse(raw.carry.settings).data } : undefined;
-    return { ...raw, messages, input, settings, carry, scenario: scenario.data };
+    const end = raw.end === "complete" || raw.end === "safety" ? raw.end : undefined;
+    const sensitiveSaveConsent = raw.sensitiveSaveConsent === true ? true : undefined;
+    return { ...raw, messages, input, settings, carry, end, sensitiveSaveConsent, scenario: scenario.data };
   } catch {
     return undefined;
   }
 }
-export function clearDraft(id?: string): void {
+export function loadLegacyDraft() {
   try {
-    if (id !== undefined && JSON.parse(localStorage.getItem(KEY) ?? "null")?.id !== id) return;
-    localStorage.removeItem(KEY);
+    return decodeDraft(JSON.parse(localStorage.getItem(LEGACY_DRAFT_KEY) ?? "null"));
   } catch {
-    /* ignore */
+    return undefined;
   }
 }

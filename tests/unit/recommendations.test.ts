@@ -30,4 +30,9 @@ describe("4.0 §15: персональные рекомендации", () => {
     expect(list[0]).toMatchObject({ focus: "Спокойствие в конфликте", seen: 2, of: 3 });
     expect(list[0].example).toMatch(/всегда|никогда/);
   });
+  it("оспоренное наблюдение не поднимает рекомендацию до порога", () => {
+    const first = attempt("a", "2026-11-01", ["Ты всегда опаздываешь!"]);
+    const second = attempt("b", "2026-11-03", ["Ты никогда меня не слушаешь."]);
+    expect(personalRecommendations([{ ...first, disputedHabits: ["generalizing"] }, second])).toEqual([]);
+  });
 });

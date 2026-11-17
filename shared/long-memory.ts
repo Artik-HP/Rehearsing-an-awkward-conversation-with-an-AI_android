@@ -23,6 +23,7 @@ export interface MemorySource {
   messageId: string;
   author: Message["role"];
   quote: string;
+  speaker?: string;
   corroboration?: { messageId: string; author: Message["role"]; quote: string };
 }
 export interface MemoryRecord {
@@ -35,6 +36,11 @@ export interface MemoryRecord {
   /** disputed — найдено противоречие; assumption — чьё-то предположение, а не подтверждённый факт. */
   status: "active" | "disputed" | "assumption";
   source?: MemorySource;
+  /** Ограничение видимости у заметок, которые не были озвучены всей группе. */
+  audience?: string[];
+  /** Отзыв сохраняет происхождение для исключения связанных цитат из облака. */
+  revoked?: true;
+  commitment?: "proposal" | "conditional" | "confirmed";
 }
 export const memoryKindLabels: Record<MemoryKind, string> = {
   refusal: "отказ",
@@ -242,7 +248,7 @@ export function addMemory(records: readonly MemoryRecord[], candidates: readonly
     const source = sources?.get(raw);
     if (source) record.source = source;
     for (const old of out) {
-      if (record.status === "assumption" || old.status === "assumption") continue;
+      if (record.status === "assumption" || old.status === "assumption" || old.revoked) continue;
       if (old.owner !== owner && old.owner !== "unknown" && owner !== "unknown") continue;
       // Обещания, договорённости и события меняются со временем: «пока не подтвердила» → «подтвердила» —
       // развитие, а не противоречие (история A: 18 ложных «ПРОТИВОРЕЧИЕ» на 100 реплик).
@@ -256,7 +262,7 @@ export function addMemory(records: readonly MemoryRecord[], candidates: readonly
   }
   if (out.length > MAX_RECORDS) {
     // Сначала уходят старые обычные факты; закреплённые записи сохраняются.
-    const removable = out.filter((r) => !pinned.has(r.kind)).slice(0, out.length - MAX_RECORDS);
+    const removable = out.filter((r) => !r.revoked && !pinned.has(r.kind)).slice(0, out.length - MAX_RECORDS);
     const drop = new Set(removable.map((r) => r.id));
     out = out.filter((r) => !drop.has(r.id));
   }
@@ -335,7 +341,8 @@ export function retrieveMemory(
       }
     }
   };
-  const byRecent = [...records].sort((a, b) => b.turn - a.turn);
+  const byRecent = records.filter((record) => !record.revoked).sort((a, b) => b.turn - a.turn);
+  take(byRecent.filter((r) => r.status === "active" && r.owner === "user" && r.kind === "boundary"), limit);
   take(byRecent.filter((r) => r.status === "disputed"), 2);
   const pinnedList = byRecent.filter((r) => r.status !== "assumption" && pinned.has(r.kind));
   // Ограничения, которые обозначил сам пользователь (здоровье, просьбы «не…»), — всегда: их мало, и их нельзя нарушать.
@@ -416,9 +423,14 @@ export function formatMemory(r: MemoryRecord): string {
 }
 
 export function formatContextMemory(r: MemoryRecord, turnOffset = 0): string {
-  const owner = ownerLabels[r.owner] ? ` · ${ownerLabels[r.owner]}` : "";
+  const owner = r.owner === "counterpart" && r.source?.speaker
+    ? ` · о персонаже ${r.source.speaker}`
+    : ownerLabels[r.owner] ? ` · ${ownerLabels[r.owner]}` : "";
   const scene = r.source && r.turn <= turnOffset && turnOffset > 0 ? ` · встреча ${r.source.scene}` : "";
-  const head = `[ход ${r.turn} · ${memoryKindLabels[r.kind]}${owner}${scene}${r.status === "disputed" ? " · ПРОТИВОРЕЧИЕ, уточни" : r.status === "assumption" ? " · предположение, не факт" : ""}] `;
+  const commitment = r.commitment === "proposal" ? " · предложение"
+    : r.commitment === "conditional" ? " · зависит от условия"
+    : r.commitment === "confirmed" ? " · подтверждено обеими сторонами" : "";
+  const head = `[ход ${r.turn} · ${memoryKindLabels[r.kind]}${owner}${scene}${commitment}${r.status === "disputed" ? " · ПРОТИВОРЕЧИЕ, уточни" : r.status === "assumption" ? " · предположение, не факт" : ""}] `;
   return (head + r.content).slice(0, 300);
 }
 
@@ -436,7 +448,7 @@ export function earlySummary(messages: readonly Message[], windowStart: number, 
   const firstOther = early.find((m) => m.role === "assistant")?.content ?? "";
   const keyKinds: ReadonlySet<MemoryKind> = new Set(["event", "agreement", "refusal", "promise", "boundary"]);
   // turnOffset — реплики прошлых встреч: их ключевые события тоже часть «ранее».
-  const chronicle = records.filter((r) => r.status === "active" && r.turn <= turnOffset + userTurnsBefore && keyKinds.has(r.kind)).slice(-8);
+  const chronicle = records.filter((r) => !r.revoked && r.status === "active" && r.turn <= turnOffset + userTurnsBefore && keyKinds.has(r.kind)).slice(-8);
   const parts = [
     `Ранее в разговоре (${userTurnsBefore} реплик пользователя, оригиналы сохранены локально).`,
     firstOther ? `Начало: собеседник — «${firstOther.slice(0, 160)}»` : "",
@@ -503,7 +515,7 @@ export const conversationLengthInfo: Record<ConversationLength, { label: string;
 };
 
 /** Синхронизация с ручной правкой списка заметок: удалённые записи уходят, новые добавляются текущим ходом. */
-export function syncRecords(records: readonly MemoryRecord[], values: readonly string[], turn: number, previous = records.map((record) => record.content)): MemoryRecord[] {
+export function syncRecords(records: readonly MemoryRecord[], values: readonly string[], turn: number, previous: readonly string[] = records.map((record) => record.content)): MemoryRecord[] {
   const keep = new Set(values.map((v) => v.trim()));
   const displayed = new Set(previous);
   const kept = records.filter((r) => !displayed.has(r.content) || keep.has(r.content));
@@ -514,4 +526,28 @@ export function syncRecords(records: readonly MemoryRecord[], values: readonly s
       (record.owner === other.owner || record.owner === "unknown" || other.owner === "unknown") && contradicts(record.content, other.content))) return record;
     return { ...record, status: "active" };
   }), missing, turn);
+}
+
+export function reviseMemory(records: readonly MemoryRecord[], previous: readonly string[], values: readonly string[], turn: number): MemoryRecord[] {
+  const current = new Set(values.map((value) => value.trim()).filter(Boolean));
+  const visible = new Set(previous);
+  const withdrawn = records.filter((record) => record.revoked || (visible.has(record.content) && !current.has(record.content)))
+    .map((record): MemoryRecord => ({ ...record, revoked: true }));
+  const active = syncRecords(records.filter((record) => !withdrawn.some((old) => old.id === record.id)), [...current], turn, previous);
+  const used = new Set(active.map((record) => record.id));
+  const hidden = withdrawn.map((record) => {
+    let id = record.id;
+    while (used.has(id)) id = `revoked-${id}`;
+    used.add(id);
+    return { ...record, id };
+  });
+  return [...hidden, ...active];
+}
+
+export function applyMemoryRevocations(records: readonly MemoryRecord[], current: readonly MemoryRecord[]): MemoryRecord[] {
+  const revoked = current.filter((record) => record.revoked);
+  if (!revoked.length) return [...records];
+  const content = new Set(revoked.map((record) => norm(record.content)));
+  const ids = new Set(revoked.map((record) => record.id));
+  return [...revoked, ...records.filter((record) => !ids.has(record.id) && !content.has(norm(record.content)))];
 }

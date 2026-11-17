@@ -29,6 +29,7 @@ export function personalRecommendations(attempts: readonly Attempt[], window = 1
   const counts = new Map<string, { title: string; seen: number; example: string }>();
   for (const attempt of recent)
     for (const h of mirrorHabits(attempt.messages)) {
+      if (attempt.disputedHabits?.includes(h.id)) continue;
       const c = counts.get(h.id);
       counts.set(h.id, { title: h.title, seen: (c?.seen ?? 0) + 1, example: c?.example ?? h.examples[0]?.quote ?? "" });
     }

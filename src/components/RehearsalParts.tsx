@@ -21,6 +21,7 @@ import { outcomeLabels } from "../domain/analysis";
 import type { Report } from "../domain/analysis";
 import type { Branch } from "../lib/storage";
 import { conversationSafety } from "../../shared/conversation-safety";
+import type { MemoryOwner } from "../../shared/long-memory";
 
 /* ------------------------------------------------------------------ */
 /* Безопасность                                                        */
@@ -31,9 +32,11 @@ export const needsSafety = (text: string) => conversationSafety(text).pause;
 export function SafetyNotice({
   onStop,
   onClose,
+  canEdit = true,
 }: {
   onStop: () => void;
   onClose: () => void;
+  canEdit?: boolean;
 }) {
   return (
     <div className="safety-notice" role="alert">
@@ -51,7 +54,7 @@ export function SafetyNotice({
             Остановить симуляцию
           </button>
           <button className="button subtle" onClick={onClose}>
-            Вернуться к редактированию текста
+            {canEdit ? "Вернуться к редактированию текста" : "Вернуться к разговору"}
           </button>
         </div>
       </div>
@@ -120,13 +123,21 @@ export function StatePanel({
 export function MemoryPanel({
   items,
   status,
+  sources,
+  owners,
   onRemove,
   onEdit,
+  onSource,
+  onOwner,
 }: {
   items: string[];
   status?: ReadonlyMap<string, "active" | "assumption" | "disputed">;
+  sources?: ReadonlyMap<string, { quote: string; index: number; scene: number }>;
+  owners?: ReadonlyMap<string, MemoryOwner>;
   onRemove?: (index: number) => void;
   onEdit?: (index: number, text: string) => void;
+  onSource?: (index: number) => void;
+  onOwner?: (index: number, owner: MemoryOwner) => void;
 }) {
   if (!items.length) return null;
   return (
@@ -137,20 +148,39 @@ export function MemoryPanel({
       </div>
       <ul>
         {items.map((item, i) => (
-          <li key={i}>
+          <li key={`${i}-${item}`}>
             {onEdit ? (
               <textarea
                 aria-label={`Исправить пункт памяти ${i + 1}`}
                 maxLength={300}
                 rows={2}
-                value={item}
-                onChange={(event) => onEdit(i, event.target.value)}
+                defaultValue={item}
+                onBlur={(event) => { if (event.target.value !== item) onEdit(i, event.target.value); }}
               />
             ) : (
               <span>{item}</span>
             )}
             {status?.get(item) === "assumption" && <small>Не подтверждено</small>}
             {status?.get(item) === "disputed" && <small>Есть противоречие</small>}
+            {sources && (sources.has(item) ? (
+              <details>
+                <summary>Источник · встреча {sources.get(item)!.scene}</summary>
+                <blockquote>«{sources.get(item)!.quote}»</blockquote>
+                {onOwner && (
+                  <label>О ком запись?
+                    <select aria-label={`Владелец пункта памяти ${i + 1}`} value={owners?.get(item) ?? "unknown"} onChange={(event) => onOwner(i, event.target.value as MemoryOwner)}>
+                      <option value="user">О пользователе</option>
+                      <option value="counterpart">О собеседнике</option>
+                      <option value="both">Общее</option>
+                      <option value="unknown">Неясно</option>
+                    </select>
+                  </label>
+                )}
+                {onSource && sources.get(item)!.index >= 0 && (
+                  <button type="button" className="text-button" onClick={() => onSource(sources.get(item)!.index)}>Открыть реплику</button>
+                )}
+              </details>
+            ) : <small>Источник не записан</small>)}
             {onRemove && (
               <button
                 className="icon-button"
@@ -179,9 +209,11 @@ export function MemoryPanel({
 export function OutcomesPanel({
   branches,
   current,
+  onOpen,
 }: {
   branches: Branch[];
   current: { messages: Message[]; outcome?: string; state?: SimState };
+  onOpen?: (branch: Branch) => void;
 }) {
   if (!branches.length) return null;
   const rows = [
@@ -191,6 +223,7 @@ export function OutcomesPanel({
       messages: b.messages,
       outcome: b.outcome,
       state: b.finalState,
+      branch: b,
     })),
     {
       label: "Текущая попытка",
@@ -198,6 +231,7 @@ export function OutcomesPanel({
       messages: current.messages,
       outcome: current.outcome,
       state: current.state,
+      branch: undefined,
     },
   ];
   return (
@@ -241,6 +275,7 @@ export function OutcomesPanel({
           return (
             <article key={row.label}>
               <h3>{row.label}</h3>
+              {onOpen && row.branch && <button type="button" className="text-button" onClick={() => onOpen(row.branch!)}>Открыть {row.label.toLowerCase()}</button>}
               <p>
                 <small>Вы сказали</small>
                 {said ? `«${said.content}»` : "—"}
@@ -320,7 +355,13 @@ export function WhyView({ messages, onRepeat }: { messages: Message[]; onRepeat?
 export function useMirror(messages: Message[]): MirrorHabit[] {
   return mirrorHabits(messages);
 }
-export function MirrorView({ habits, onRepeat }: { habits: MirrorHabit[]; onRepeat?: (index: number) => void }) {
+export function MirrorView({ habits, onRepeat, disputed, onDispute, onQuote }: {
+  habits: MirrorHabit[];
+  onRepeat?: (index: number) => void;
+  disputed?: readonly string[];
+  onDispute?: (id: string, value: boolean) => void;
+  onQuote?: (index: number) => void;
+}) {
   return (
     <section className="mirror-view">
       <h3>Честное зеркало</h3>
@@ -334,10 +375,13 @@ export function MirrorView({ habits, onRepeat }: { habits: MirrorHabit[]; onRepe
         <details key={h.id} className="note" open>
           <summary>{h.title}</summary>
           <p>{h.observation}</p>
+          {disputed?.includes(h.id) && <p>Оспорено пользователем</p>}
+          {onDispute && <button type="button" className="text-button" onClick={() => onDispute(h.id, !disputed?.includes(h.id))}>{disputed?.includes(h.id) ? "Снять отметку" : "Оспорить наблюдение"}</button>}
           <ul className="episode-list">
             {h.examples.map((e) => (
               <li key={e.index}>
                 <q>{e.quote}</q>
+                {onQuote && <button type="button" className="text-button" onClick={() => onQuote(e.index)}>Открыть источник</button>}
                 {onRepeat && (
                   <button className="button subtle" aria-label={`Повторить с реплики: ${e.quote.slice(0, 40)}`} onClick={() => onRepeat(e.index)}>
                     Повторить этот момент
@@ -366,10 +410,12 @@ function QuoteList({
   title,
   items,
   tone,
+  onQuote,
 }: {
   title: string;
   items: { quote: string; note: string }[];
   tone: string;
+  onQuote?: (quote: string) => void;
 }) {
   if (!items.length) return null;
   return (
@@ -380,6 +426,7 @@ function QuoteList({
           <li key={i}>
             <q>{item.quote}</q>
             <span>{item.note}</span>
+            {onQuote && <button type="button" className="text-button" onClick={() => onQuote(item.quote)}>Открыть источник</button>}
           </li>
         ))}
       </ul>
@@ -389,9 +436,11 @@ function QuoteList({
 export function ReportView({
   report,
   onSavePhrase,
+  onQuote,
 }: {
   report: Report;
   onSavePhrase: (text: string) => void;
+  onQuote?: (quote: string) => void;
 }) {
   return (
     <div className="report">
@@ -427,26 +476,30 @@ export function ReportView({
           </small>
         </div>
       </div>
-      <QuoteList title="Что помогло" items={report.helped} tone="good" />
+      <QuoteList title="Что помогло" items={report.helped} tone="good" onQuote={onQuote} />
       <QuoteList
         title="Что могло усилить конфликт"
         items={report.risky}
         tone="warn"
+        onQuote={onQuote}
       />
       <QuoteList
         title="Где появились оправдания"
         items={report.justifying}
         tone="warn"
+        onQuote={onQuote}
       />
       <QuoteList
         title="Где была уступка"
         items={report.overConceding}
         tone="warn"
+        onQuote={onQuote}
       />
       <QuoteList
         title="Где была лишняя жёсткость"
         items={report.harsh}
         tone="warn"
+        onQuote={onQuote}
       />
       {report.misunderstandings.length > 0 && (
         <div className="quote-list">
@@ -492,12 +545,12 @@ export function ReportView({
     </div>
   );
 }
-export function EvaluationView({ data }: { data: EvaluateOutput }) {
+export function EvaluationView({ data, onQuote }: { data: EvaluateOutput; onQuote?: (quote: string) => void }) {
   const block = (
     title: string,
     items: { quote: string; note: string }[],
     tone: string,
-  ) => <QuoteList title={title} items={items} tone={tone} />;
+  ) => <QuoteList title={title} items={items} tone={tone} onQuote={onQuote} />;
   return (
     <div className="report ai-eval">
       <div className="report-goal">

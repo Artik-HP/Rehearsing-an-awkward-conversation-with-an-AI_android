@@ -4,6 +4,7 @@ import { restoreMemory } from "../../shared/conversation-memory";
 import { possibleFactConfusion } from "../../shared/fact-guard";
 import { femaleSelfSlips } from "../../shared/speech-variety";
 import { addMemory } from "../../shared/long-memory";
+import type { MemoryRecord } from "../../shared/long-memory";
 import type { AIRequest, Message } from "../../shared/types";
 
 const template: Omit<AIRequest, "messages"> = {
@@ -13,6 +14,16 @@ const template: Omit<AIRequest, "messages"> = {
 };
 
 describe("контроллер диалога", () => {
+  it("не возвращает отзыв через другую запись с общей исходной цитатой", () => {
+    const source = { historyId: "history", branchId: "main", scene: 1, messageId: "before", author: "user" as const, quote: "У меня есть закрытая деталь про адрес. Мы обсуждали расписание." };
+    const privateNote: MemoryRecord = { id: "old", owner: "user", status: "active", kind: "fact", turn: 1, content: "закрытая деталь про адрес", revoked: true, source };
+    const publicNote: MemoryRecord = { id: "public", owner: "both", status: "active", kind: "event", turn: 1, content: "Обсудили расписание", source };
+    const prepared = prepareDialogueTurn(template, [{ id: source.messageId, role: "user", content: source.quote }], {
+      role: "user", content: "Помнишь, что было с расписанием?",
+    }, [privateNote, publicNote], 12);
+    expect(prepared.context?.memory?.join(" ")).toContain("Обсудили расписание");
+    expect(JSON.stringify(prepared)).not.toContain("закрытая деталь");
+  });
   it("связывает запись с автором и пропускает выдуманный день из C #65", () => {
     const user = { id: "user-65", role: "user", content: "Не хочу, чтобы ты снова ждала до одиннадцати и гадала, где я." } as const;
     const assistant = { id: "assistant-65", role: "assistant", content: "Да, я всё ещё злюсь из-за субботы." } as const;

@@ -5,6 +5,7 @@ import { sensitiveContext } from "../../shared/conversation-safety";
 export interface ReviewClaim {
   label: string;
   text: string;
+  source?: { quote: string; index: number };
 }
 /** A user correction is kept alongside a model claim, never silently merged into it. */
 export function ReviewReflection({
@@ -12,13 +13,16 @@ export function ReviewReflection({
   title,
   allowSave,
   notify,
+  onSource,
 }: {
   claims: ReviewClaim[];
   title: string;
   allowSave: boolean;
   notify: (text: string) => void;
+  onSource?: (index: number) => void;
 }) {
   const [selected, setSelected] = useState(0);
+  const [reconsidered, setReconsidered] = useState<{ index: number; comment: string }>();
   type Reflection = {
     position: "disagree" | "context" | "agree";
     comment: string;
@@ -127,6 +131,21 @@ export function ReviewReflection({
           placeholder="Что модель упустила или поняла неверно?"
         />
       </label>
+      {claim.source && (
+        <>
+          <button type="button" className="button subtle" disabled={!comment.trim()} onClick={() => setReconsidered({ index: selected, comment: comment.trim() })}>
+            Пересмотреть по моему контексту
+          </button>
+          {reconsidered?.index === selected && reconsidered.comment === comment.trim() && (
+            <section aria-label="Пересмотр вывода">
+              <p>Источник: «{claim.source.quote}»</p>
+              <p>Ваше уточнение: {reconsidered.comment}</p>
+              <p>Сопоставьте исходный вывод с уточнением. Ваше объяснение относится к этой реплике.</p>
+              {onSource && <button type="button" className="text-button" onClick={() => onSource(claim.source!.index)}>Открыть реплику</button>}
+            </section>
+          )}
+        </>
+      )}
       {allowSave && sensitive && (
         <label className="checkbox">
           <input

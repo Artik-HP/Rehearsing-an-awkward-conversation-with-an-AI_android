@@ -68,12 +68,38 @@ try {
       }
       return value;
     };
+    const draftFingerprint = async (stored) => {
+      if (!stored || !Array.isArray(stored.messages)) return undefined;
+      const { format, facts, records, ...draft } = stored;
+      if (format === 2) {
+        const unpack = (messages) => messages.map((message) => {
+          const snapshot = message.memorySnapshot;
+          if (!snapshot) return message;
+          return {
+            ...message,
+            memorySnapshot: {
+              ...snapshot,
+              facts: snapshot.facts.map((index) => facts[index]),
+              records: snapshot.records?.map((index) => records[index]),
+            },
+          };
+        });
+        draft.messages = unpack(draft.messages);
+        draft.branches = draft.branches?.map((branch) => ({ ...branch, messages: unpack(branch.messages) }));
+      }
+      const pending = draft.mode === "ai" && draft.messages.at(-1)?.role === "user" ? draft.messages.pop() : undefined;
+      draft.input ??= pending?.content;
+      draft.id ??= "00000000-0000-4000-8000-000000000001";
+      draft.branchId ??= draft.id;
+      return await hash(JSON.stringify(await canonical(draft)));
+    };
     const db = await new Promise((resolve, reject) => {
       const open = indexedDB.open("rehearsal-local");
       open.onerror = () => reject(open.error);
       open.onsuccess = () => resolve(open.result);
     });
     const stores = {};
+    let draftFingerprints = [];
     try {
       for (const name of Array.from(db.objectStoreNames)) {
         const rows = await new Promise((resolve, reject) => {
@@ -85,11 +111,18 @@ try {
           count: rows.length,
           sha256: await hash(JSON.stringify(await canonical(rows))),
         };
+        if (name === "drafts") {
+          draftFingerprints = (await Promise.all(rows.map((row) => draftFingerprint(row.data)))).filter(Boolean);
+        }
       }
     } finally {
       db.close();
     }
     const settings = localStorage.getItem("rehearsal-settings") ?? "";
+    const legacyDraft = localStorage.getItem("rehearsal-draft") ?? "";
+    let legacyDraftFingerprint;
+    try { legacyDraftFingerprint = await draftFingerprint(JSON.parse(legacyDraft || "null")); }
+    catch { /* Retain the raw hash when a legacy record does not decode. */ }
     const legacy = JSON.parse(settings || "{}");
     delete legacy.trainingMode;
     delete legacy.scenarioMemoryEnabled;
@@ -97,7 +130,9 @@ try {
       databaseVersion: db.version,
       stores,
       settingsHash: await hash(settings),
-      draftHash: await hash(localStorage.getItem("rehearsal-draft") ?? ""),
+      draftHash: await hash(legacyDraft),
+      draftFingerprints,
+      legacyDraftFingerprint,
       legacySettingsHash: await hash(JSON.stringify(legacy)),
       // 4.0: поля, которые новая версия дописывает при первом запуске. Без них строка
       // настроек должна побайтно совпасть с прежней — значит, значения владельца не тронуты.
@@ -133,7 +168,8 @@ try {
     result.settingsMigrationAdditive =
       before.settingsHash !== data.settingsHash && result.settingsPreserved;
     result.keyStatePreserved = before.keyConfigured === data.keyConfigured;
-    result.draftPreserved = before.draftHash === undefined || before.draftHash === data.draftHash;
+    result.draftPreserved = before.draftHash === undefined || before.draftHash === data.draftHash ||
+      (!!before.legacyDraftFingerprint && data.draftFingerprints.includes(before.legacyDraftFingerprint));
   }
   await mkdir(snapshotDir, { recursive: true });
   await writeFile(

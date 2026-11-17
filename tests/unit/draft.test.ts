@@ -1,19 +1,8 @@
-import { afterEach, expect, it, vi } from "vitest";
-import { loadDraft, saveDraft } from "../../src/lib/draft";
+import { expect, it } from "vitest";
+import { decodeDraft, packDraft } from "../../src/lib/draft";
 import type { Draft } from "../../src/lib/draft";
 import { makeCustomScenario } from "../../src/domain/engine";
 import type { MemoryRecord } from "../../shared/long-memory";
-
-afterEach(() => vi.unstubAllGlobals());
-
-function storage() {
-  const values = new Map<string, string>();
-  vi.stubGlobal("localStorage", {
-    getItem: (key: string) => values.get(key) ?? null,
-    setItem: (key: string, value: string) => values.set(key, value),
-  });
-  return values;
-}
 
 const base = (): Draft => ({
   id: "test-history", scenario: makeCustomScenario("Знакомство", "Два вымышленных участника договариваются о прогулке.", "Выбрать маршрут", "Новая знакомая"),
@@ -21,7 +10,6 @@ const base = (): Draft => ({
 });
 
 it("восстанавливает 300 ходов с версиями записей и сокращает повторяющиеся снимки", () => {
-  const values = storage();
   const draft = base();
   const records: MemoryRecord[] = Array.from({ length: 100 }, (_, turn) => ({
     id: `record-${turn}`, kind: "fact", owner: "user", status: "active", turn,
@@ -36,18 +24,15 @@ it("восстанавливает 300 ходов с версиями запис
     });
   }
   draft.branches = [{ id: "discarded", label: "Вариант 1", fromIndex: 101, messages: draft.messages.slice(0, 280), date: draft.date }];
-  expect(saveDraft(draft)).toBe(true);
-  const serialized = values.get("rehearsal-draft")!;
+  const serialized = JSON.stringify(packDraft(draft));
   expect(serialized.length).toBeLessThan(500_000);
   expect(serialized.length).toBeLessThan(JSON.stringify(draft).length / 10);
-  expect(loadDraft()).toEqual(draft);
+  expect(decodeDraft(JSON.parse(serialized))).toEqual(draft);
 });
 
 it("из старого незавершённого запроса восстанавливает ввод отдельно от истории", () => {
-  const values = storage();
   const draft = base();
   const previous = { role: "assistant" as const, content: "Привет." };
   draft.messages = [previous, { role: "user", content: "Обсудим время?" }];
-  values.set("rehearsal-draft", JSON.stringify(draft));
-  expect(loadDraft()).toMatchObject({ messages: [previous], input: "Обсудим время?" });
+  expect(decodeDraft(draft)).toMatchObject({ messages: [previous], input: "Обсудим время?" });
 });

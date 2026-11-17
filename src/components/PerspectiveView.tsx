@@ -1,5 +1,5 @@
 import type { PerspectiveOutput } from "../../shared/ai-schemas";
-export function PerspectiveView({ data }: { data: PerspectiveOutput }) {
+export function PerspectiveView({ data, onQuote }: { data: PerspectiveOutput; onQuote?: (quote: string, role: "user" | "assistant") => void }) {
   return (
     <section className="perspective-view report">
       <h3>Взгляд со стороны собеседника</h3>
@@ -20,6 +20,7 @@ export function PerspectiveView({ data }: { data: PerspectiveOutput }) {
                 : "Реплика виртуального собеседника"}
             </small>
           </blockquote>
+          {onQuote && <button type="button" className="text-button" onClick={() => onQuote(item.quote, item.speaker)}>Открыть источник</button>}
           <strong>Как уточнить</strong>
           <p>{item.question}</p>
         </article>

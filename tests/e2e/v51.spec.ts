@@ -78,7 +78,7 @@ test("6.0: собеседование без диплома — форма и р
   expect(payloads[0].situation).toMatch(/HR-рекрутер/);
 });
 
-test("7.0: версия программы видна в настройках, справке и на главной", async ({ page }) => {
+test("версия программы видна рядом с разработчиком, в настройках и справке", async ({ page }) => {
   const version = (JSON.parse(readFileSync("package.json", "utf8")) as { version: string }).version;
   await page.goto("/#settings");
   await expect(page.getByTestId("app-version")).toHaveText(version);
@@ -89,5 +89,9 @@ test("7.0: версия программы видна в настройках, �
   await page.goto("/#help");
   await expect(page.getByText(new RegExp(`Версия ${version.replace(/\./g, "\.")} · сборка`))).toBeVisible();
   await page.goto("/");
-  await expect(page.locator("footer .app-version")).toHaveText(`Версия ${version}`);
+  const credit = page.locator(".developer-credit");
+  await expect(credit).toBeVisible();
+  await expect(credit).toHaveText(`разработчик Artik_HP · Версия ${version}`);
+  await page.goto("/#catalog");
+  await expect(credit).toHaveText(`разработчик Artik_HP · Версия ${version}`);
 });

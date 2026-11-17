@@ -1,6 +1,7 @@
 import { test, expect } from "@playwright/test";
 import type { Page } from "@playwright/test";
 import AxeBuilder from "@axe-core/playwright";
+import { currentDraft } from "./local-drafts";
 const startAI = async (page: Page) => {
   await page.goto("/");
   await page
@@ -113,12 +114,10 @@ test("resuming a later meeting preserves carried state and the numbering of new 
   await page.getByLabel("Согласен отправлять текст этой репетиции", { exact: true }).check();
   await send(page, "Я принёс альбом.");
   await expect(page.getByText("Ответ 2", { exact: true })).toBeVisible();
-  const previousDate = await page.evaluate(() => {
-    const draft = JSON.parse(localStorage.getItem("rehearsal-draft")!);
-    draft.startedAt = "2026-11-08T12:00:00.000Z";
-    localStorage.setItem("rehearsal-draft", JSON.stringify(draft));
-    return new Date(draft.startedAt).toLocaleDateString("ru-RU");
-  });
+  const startedAt = "2026-11-08T12:00:00.000Z";
+  await expect.poll(async () => (await currentDraft(page))?.messages.length).toBeGreaterThan(1);
+  await currentDraft(page, { startedAt });
+  const previousDate = await page.evaluate((value) => new Date(value).toLocaleDateString("ru-RU"), startedAt);
   await page.goto("/");
   await page.getByRole("region", { name: "Незавершённая репетиция" }).getByRole("button", { name: "Продолжить", exact: true }).click();
   await page.getByLabel("Согласен отправлять текст этой репетиции", { exact: true }).check();
@@ -421,7 +420,7 @@ test("v2 database migrates without losing audio, notes, phrases or attempts", as
       }),
   );
   expect(migrated).toEqual({
-    version: 3,
+    version: 4,
     hasMemory: true,
     attempts: 1,
     favorites: 1,
@@ -659,7 +658,129 @@ test("5.0: в приватном режиме черновик не сохран
   await page.getByLabel("Формат", { exact: true }).selectOption("offline");
   await page.getByLabel("Своя реплика", { exact: true }).fill("Нет, спасибо.");
   await page.getByRole("button", { name: "Отправить реплику", exact: true }).click();
-  expect(await page.evaluate(() => localStorage.getItem("rehearsal-draft"))).toBeNull();
+  expect(await currentDraft(page)).toBeUndefined();
+});
+
+test("полная очистка удаляет черновик и карточку продолжения после перезапуска", async ({ page }) => {
+  await page.goto("/");
+  await page.getByRole("button", { name: "Начать репетицию", exact: true }).click();
+  await page.getByLabel("Своя реплика", { exact: true }).fill("Обсудим время на завтра?");
+  await page.goto("/#home");
+  await expect(page.getByRole("region", { name: "Незавершённая репетиция" })).toBeVisible();
+  await page.goto("/#settings");
+  page.once("dialog", (dialog) => dialog.accept());
+  await page.getByRole("button", { name: "Удалить все локальные данные", exact: true }).click();
+  await expect(page.getByRole("status")).toContainText("удалены");
+  await page.goBack();
+  await expect(page).toHaveURL(/#home$/);
+  await expect(page.getByRole("region", { name: "Незавершённая репетиция" })).toHaveCount(0);
+  await page.reload();
+  await expect(page.getByRole("region", { name: "Незавершённая репетиция" })).toHaveCount(0);
+  expect(await currentDraft(page)).toBeUndefined();
+});
+
+for (const safety of [false, true]) {
+  test(`возвращает завершённую облачную сцену после перезапуска (safety=${safety})`, async ({ page }) => {
+    let calls = 0;
+    await page.route("**/api/ai", async (route) => {
+      calls++;
+      await route.fulfill({ json: {
+        text: "Остановимся на этом.",
+        data: { reply: "Остановимся на этом.", end: !safety, safety },
+        chargedCost: 0,
+      } });
+    });
+    await startAI(page);
+    await send(page, "Предлагаю пока закончить обсуждение.");
+    await expect(page.getByText("Остановимся на этом.", { exact: true })).toBeVisible();
+    await page.goto("/#home");
+    await page.reload();
+    await page.getByRole("region", { name: "Незавершённая репетиция" }).getByRole("button", { name: "Продолжить", exact: true }).click();
+    await expect(page.getByText("Остановимся на этом.", { exact: true })).toBeVisible();
+    await expect(page.getByLabel("Своя реплика", { exact: true })).toHaveCount(0);
+    if (safety) {
+      await expect(page.getByRole("alert")).toContainText("Обычная симуляция приостановлена");
+      await page.getByRole("button", { name: "Остановить симуляцию", exact: true }).click();
+    } else {
+      await page.getByRole("button", { name: "Завершить и посмотреть разбор", exact: true }).click();
+    }
+    await expect(page.getByText("Результат сохранён на устройстве.")).toBeVisible();
+    expect(calls).toBe(1);
+  });
+}
+
+test("сбой записи результата оставляет разбор и черновик для повторного сохранения", async ({ page, context }) => {
+  await page.addInitScript(() => {
+    const put = IDBObjectStore.prototype.put;
+    IDBObjectStore.prototype.put = function (...args) {
+      if (this.name === "attempts" && sessionStorage.getItem("fail-attempt-save")) {
+        throw new DOMException("Synthetic quota failure", "QuotaExceededError");
+      }
+      return put.apply(this, args);
+    };
+  });
+  await page.goto("/");
+  await page.evaluate(() => sessionStorage.setItem("fail-attempt-save", "true"));
+  await page.getByRole("button", { name: "Начать репетицию", exact: true }).click();
+  await send(page, "Сегодня смогу только до пяти.");
+  await page.getByRole("button", { name: "Завершить и посмотреть разбор", exact: true }).click();
+  await expect(page.getByText(/Результат не сохранён/)).toBeVisible();
+  await expect(page.getByRole("button", { name: "Повторить сохранение" })).toBeVisible();
+  const originalId = (await currentDraft(page))?.id;
+  expect(originalId).toBeTruthy();
+  await page.goto("/#home");
+  await page.reload();
+  await page.getByRole("region", { name: "Незавершённая репетиция" }).getByRole("button", { name: "Продолжить", exact: true }).click();
+  await expect(page.getByText("Сегодня смогу только до пяти.", { exact: true })).toBeVisible();
+  await expect(page.getByLabel("Своя реплика", { exact: true })).toHaveCount(0);
+  await page.getByRole("button", { name: "Завершить и посмотреть разбор", exact: true }).click();
+  await expect(page.getByText(/Результат не сохранён/)).toBeVisible();
+  await page.evaluate(() => sessionStorage.removeItem("fail-attempt-save"));
+  await context.setOffline(true);
+  await page.getByRole("button", { name: "Повторить сохранение" }).click();
+  await expect(page.getByText("Результат сохранён на устройстве.")).toBeVisible();
+  const ids = await page.evaluate(async () => {
+    const database = await new Promise<IDBDatabase>((resolve, reject) => {
+      const request = indexedDB.open("rehearsal-local");
+      request.onsuccess = () => resolve(request.result);
+      request.onerror = () => reject(request.error);
+    });
+    try {
+      return await new Promise<IDBValidKey[]>((resolve, reject) => {
+        const request = database.transaction("attempts").objectStore("attempts").getAllKeys();
+        request.onsuccess = () => resolve(request.result);
+        request.onerror = () => reject(request.error);
+      });
+    } finally {
+      database.close();
+    }
+  });
+  expect(ids).toEqual([originalId]);
+  expect(await currentDraft(page)).toBeUndefined();
+});
+
+test("согласие на сохранение чувствительного черновика восстанавливается и отзывается", async ({ page }) => {
+  await page.goto("/#catalog");
+  await page.getByLabel("Поиск сценариев").fill("диагноз");
+  await page.locator(".scenario-card").first().click();
+  const consent = page.getByLabel("Разрешаю сохранять медицинские или интимные подробности", { exact: false });
+  await consent.check();
+  await page.getByLabel("Своя реплика", { exact: true }).fill("Хочу подготовить вопросы к приёму.");
+  const resume = async () => {
+    await page.goto("/#home");
+    await page.reload();
+    await page.getByRole("region", { name: "Незавершённая репетиция" }).getByRole("button", { name: "Продолжить", exact: true }).click();
+  };
+  await resume();
+  await expect(consent).toBeChecked();
+  await expect.poll(async () => (await currentDraft(page))?.sensitiveSaveConsent).toBe(true);
+  await currentDraft(page, { stripConsent: true });
+  await resume();
+  await expect(consent).not.toBeChecked();
+  expect(await currentDraft(page)).toBeDefined();
+  await consent.check();
+  await consent.uncheck();
+  await expect.poll(() => currentDraft(page)).toBeUndefined();
 });
 
 test("5.0: разговор с несколькими участниками — отвечает тот, к кому обратились", async ({ page }) => {

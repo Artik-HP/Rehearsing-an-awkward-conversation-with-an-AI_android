@@ -11,6 +11,8 @@ import type {
 import type { TrainingMode } from "../../shared/difficulty-controller";
 import type { DialogueCarry } from "../../shared/dialogue-controller";
 import { normalizeMemory } from "../../shared/conversation-memory";
+import { decodeDraft, LEGACY_DRAFT_KEY, loadLegacyDraft, packDraft } from "./draft";
+import type { Draft, PackedDraft } from "./draft";
 
 export interface Attempt {
   trainingMode?: TrainingMode;
@@ -33,6 +35,7 @@ export interface Attempt {
   memory?: string[];
   /** Памятка врачу или план переговоров. */
   memo?: string;
+  disputedHabits?: string[];
 }
 export interface Branch {
   id: string;
@@ -42,6 +45,8 @@ export interface Branch {
   outcome?: Outcome;
   finalState?: SimState;
   date: string;
+  end?: Draft["end"];
+  input?: string;
 }
 export interface Note {
   id: string;
@@ -65,7 +70,28 @@ export interface Favorite {
   text: string;
   date: string;
 }
+export interface DraftSummary {
+  id: string;
+  scenarioId: string;
+  title: string;
+  mode: Draft["mode"];
+  scene: number;
+  turns: number;
+  date: string;
+}
+interface DraftRow extends DraftSummary {
+  data: PackedDraft;
+}
+function draftRow(draft: Draft & { id: string }): DraftRow {
+  return {
+    id: draft.id, scenarioId: draft.scenario.id, title: draft.scenario.title, mode: draft.mode,
+    scene: draft.carry?.scene ?? 1, turns: draft.messages.filter((message) => message.role === "user").length,
+    date: draft.date, data: packDraft(draft),
+  };
+}
+type DraftIndex = [string, string, string, string, Draft["mode"], number, number];
 interface RehearsalDB extends DBSchema {
+  drafts: { key: string; value: DraftRow; indexes: { byDate: DraftIndex } };
   scenarioMemory: { key: string; value: ScenarioMemory };
   attempts: { key: string; value: Attempt };
   recordings: { key: string; value: Recording };
@@ -75,8 +101,8 @@ interface RehearsalDB extends DBSchema {
 }
 let database: ReturnType<typeof openDB<RehearsalDB>> | undefined;
 const db = () =>
-  (database ??= openDB<RehearsalDB>("rehearsal-local", 3, {
-    // Versions 1 → 2 → 3 only add stores. Existing rows, IDs, and audio Blobs stay intact.
+  (database ??= openDB<RehearsalDB>("rehearsal-local", 4, {
+    // Every upgrade adds stores. Existing rows, identifiers and audio stay intact.
     upgrade(value) {
       for (const name of [
         "attempts",
@@ -88,6 +114,11 @@ const db = () =>
       ] as const)
         if (!value.objectStoreNames.contains(name))
           value.createObjectStore(name, { keyPath: "id" });
+      if (!value.objectStoreNames.contains("drafts")) {
+        value.createObjectStore("drafts", { keyPath: "id" }).createIndex(
+          "byDate", ["date", "id", "scenarioId", "title", "mode", "scene", "turns"],
+        );
+      }
     },
     blocked() {
       if (typeof window !== "undefined")
@@ -97,6 +128,29 @@ const db = () =>
       void database?.then((value) => value.close());
     },
   }));
+let migration: Promise<void> | undefined;
+function migrateLegacyDraft() {
+  return migration ??= (async () => {
+    const draft = loadLegacyDraft();
+    if (!draft) return;
+    const id = draft.id ?? "00000000-0000-4000-8000-000000000001";
+    const value = await db();
+    const row = draftRow({ ...draft, id, branchId: draft.branchId ?? id });
+    const tx = value.transaction("drafts", "readwrite");
+    try {
+      if (!await tx.store.get(id)) await tx.store.add(row);
+      await tx.done;
+    } catch (error) {
+      await tx.done.catch(() => undefined);
+      throw error;
+    }
+    if (!decodeDraft((await value.get("drafts", id))?.data)) throw new Error("Не удалось проверить перенесённый черновик.");
+    localStorage.removeItem(LEGACY_DRAFT_KEY);
+  })().catch((error: unknown) => {
+    migration = undefined;
+    throw error;
+  });
+}
 export interface ScenarioMemory {
   id: string;
   title: string;
@@ -111,6 +165,25 @@ export function expiredIds<T extends { id: string; date: string }>(items: readon
   return items.filter((x) => Date.parse(x.date) < cutoff).map((x) => x.id);
 }
 export const storage = {
+  async drafts(): Promise<DraftSummary[]> {
+    await migrateLegacyDraft();
+    const store = (await db()).transaction("drafts").store.index("byDate");
+    const summaries: DraftSummary[] = [];
+    for (let cursor = await store.openKeyCursor(undefined, "prev"); cursor; cursor = await cursor.continue()) {
+      const [date, id, scenarioId, title, mode, scene, turns] = cursor.key;
+      summaries.push({ date, id, scenarioId, title, mode, scene, turns });
+    }
+    return summaries;
+  },
+  async draft(id: string) {
+    return decodeDraft((await (await db()).get("drafts", id))?.data);
+  },
+  async saveDraft(draft: Draft & { id: string }) {
+    await (await db()).put("drafts", draftRow(draft));
+  },
+  async deleteDraft(id: string) {
+    await (await db()).delete("drafts", id);
+  },
   async scenarioMemories() {
     return await (await db()).getAll("scenarioMemory");
   },
@@ -140,8 +213,28 @@ export const storage = {
   async scenarios() {
     return await (await db()).getAll("scenarios");
   },
-  async saveAttempt(value: Attempt) {
-    await (await db()).put("attempts", value);
+  async disputeHabit(attemptId: string, habit: string, disputed: boolean) {
+    const tx = (await db()).transaction("attempts", "readwrite");
+    const attempt = await tx.store.get(attemptId);
+    if (attempt) {
+      const habits = new Set(attempt.disputedHabits);
+      if (disputed) habits.add(habit);
+      else habits.delete(habit);
+      await tx.store.put({ ...attempt, disputedHabits: [...habits] });
+    }
+    await tx.done;
+  },
+  async finishAttempt(value: Attempt) {
+    const tx = (await db()).transaction(["attempts", "drafts"], "readwrite");
+    try {
+      await tx.objectStore("attempts").put(value);
+      await tx.objectStore("drafts").delete(value.id);
+      await tx.done;
+    } catch (error) {
+      try { tx.abort(); } catch { /* Already inactive. */ }
+      await tx.done.catch(() => undefined);
+      throw error;
+    }
   },
   async saveRecording(value: Recording) {
     await (await db()).put("recordings", value);
@@ -180,7 +273,16 @@ export const storage = {
     const store_ = await db();
     await store_.delete(store, id);
     // 7.0 §28: удаление своего сценария удаляет и его сохранённую память.
-    if (store === "scenarios") await store_.delete("scenarioMemory", id);
+    if (store === "scenarios") {
+      await migrateLegacyDraft();
+      const tx = store_.transaction(["scenarioMemory", "drafts"], "readwrite");
+      await tx.objectStore("scenarioMemory").delete(id);
+      const drafts = tx.objectStore("drafts");
+      for (const draft of await drafts.getAll()) {
+        if (draft.scenarioId === id) await drafts.delete(draft.id);
+      }
+      await tx.done;
+    }
   },
   /** Удаляет попытки и записи старше срока; возвращает число удалённых. */
   async applyRetention(days: number) {
@@ -196,6 +298,7 @@ export const storage = {
     await (await db()).clear("recordings");
   },
   async clear() {
+    if (migration) await migration.catch(() => undefined);
     const value = await db();
     const tx = value.transaction(
       [
@@ -205,11 +308,13 @@ export const storage = {
         "scenarios",
         "notes",
         "scenarioMemory",
+        "drafts",
       ],
       "readwrite",
     );
     for (const name of tx.objectStoreNames) await tx.objectStore(name).clear();
     await tx.done;
+    localStorage.removeItem(LEGACY_DRAFT_KEY);
   },
 };
 export async function download(value: Blob, filename: string) {

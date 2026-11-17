@@ -32,6 +32,7 @@ import {
   emotionalInertia,
 } from "../../shared/simulation";
 import type { Classification, Tuning } from "../../shared/simulation";
+import { guidedChoice } from "./guided-practice";
 
 export { analyze } from "./analysis";
 
@@ -150,9 +151,13 @@ export function step(
   const node = scenario.nodes[state.nodeId];
   if (!node || node.terminal) throw new Error("Разговор уже завершён");
   const persona = options.persona ?? scenario.persona;
-  const classification = input.choice ? undefined : classifyReply(input.text);
-  const choice = input.choice ?? matchChoice(node, classification!);
-  const skill: Skill = input.choice?.skill ?? classification!.primary;
+  const guided = scenario.setup?.guidedPractice === "1"
+    ? guidedChoice(state.nodeId, input.text, options.difficulty, state.turn + 1, (options.maxTurns ?? maxTurnsFor(options.difficulty)) + 4)
+    : undefined;
+  const selected = guided ?? input.choice;
+  const classification = selected ? undefined : classifyReply(input.text);
+  const choice = selected ?? matchChoice(node, classification!);
+  const skill: Skill = selected?.skill ?? classification!.primary;
   const raw = classification
     ? applyReply(state.sim, classification, persona, options.difficulty)
     : applySkill(state.sim, skill, persona, options.difficulty);
@@ -227,6 +232,9 @@ export function step(
           resolved);
   }
   const next = scenario.nodes[resolved];
+  const condition = resolved === "clarify" && guided?.skill === "compromise"
+    ? input.text.match(/(?:^|[\s,])((?:если|при условии)[^.!?…]{6,110})/iu)?.[1]
+    : undefined;
   return {
     nodeId: resolved,
     sim,
@@ -234,7 +242,7 @@ export function step(
     turn,
     skill,
     classification,
-    reply: { text: next.text, nodeId: resolved, kind: next.kind },
+    reply: { text: condition ? `Я услышал условие: «${condition}». Какой конкретный шаг вы предлагаете?` : next.text, nodeId: resolved, kind: next.kind },
     terminal: !!next.terminal,
   };
 }

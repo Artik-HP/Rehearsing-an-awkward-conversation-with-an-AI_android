@@ -1011,10 +1011,6 @@ footer {
 footer > span {
   margin-left: auto;
 }
-footer > span.app-version {
-  margin-left: 12px;
-  white-space: nowrap;
-}
 .page-heading {
   display: flex;
   align-items: center;
@@ -2985,6 +2981,17 @@ footer {
 .draft-card { display: flex; flex-wrap: wrap; align-items: center; gap: 12px; margin: 12px 0; }
 .draft-card > div { flex: 1 1 200px; }
 .draft-card p { margin: 4px 0 0; font-size: 13px; color: var(--muted); }
+.guided-form { display: grid; gap: 12px; min-width: 0; }
+.guided-form label { display: grid; gap: 4px; min-width: 0; }
+.guided-form select, .guided-form textarea, .guided-form input:not([type="checkbox"]) { width: 100%; min-width: 0; }
+.guided-form details label { margin-top: 10px; }
+.guided-review { display: grid; gap: 12px; margin-block: 14px; overflow-wrap: anywhere; }
+.guided-review ul { padding-inline-start: 20px; }
+.guided-review li + li { margin-top: 10px; }
+.guided-review blockquote { margin: 6px 0; }
+.other-drafts { margin-block: 12px; overflow-wrap: anywhere; }
+.other-drafts li + li { margin-top: 10px; }
+.message:focus { outline: 2px solid currentColor; outline-offset: 3px; }
 .speaker { display: block; font-size: 11px; letter-spacing: .02em; color: var(--muted); margin-bottom: 2px; }
 .participant { border: 1px solid var(--line); border-radius: 10px; padding: 10px 12px; margin: 8px 0; }
 /* ===================== 5.1: справка, конструктор, обучение ===================== */
