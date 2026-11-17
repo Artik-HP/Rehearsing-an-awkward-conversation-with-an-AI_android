@@ -1,4 +1,5 @@
 import { test, expect } from "@playwright/test";
+import AxeBuilder from "@axe-core/playwright";
 import { readFileSync } from "node:fs";
 
 test("5.1: свой разговор за минуту — пять полей и сразу диалог", async ({ page }) => {
@@ -81,6 +82,10 @@ test("7.0: версия программы видна в настройках, �
   const version = (JSON.parse(readFileSync("package.json", "utf8")) as { version: string }).version;
   await page.goto("/#settings");
   await expect(page.getByTestId("app-version")).toHaveText(version);
+  await expect(page.getByText(/Репетиция · \d+\.\d+\.\d+/)).toHaveCount(0);
+  await page.evaluate(() => { document.documentElement.dataset.theme = "dark"; });
+  const about = await new AxeBuilder({ page }).include('[aria-label="О программе"]').withRules(["color-contrast"]).analyze();
+  expect(about.violations).toEqual([]);
   await page.goto("/#help");
   await expect(page.getByText(new RegExp(`Версия ${version.replace(/\./g, "\.")} · сборка`))).toBeVisible();
   await page.goto("/");

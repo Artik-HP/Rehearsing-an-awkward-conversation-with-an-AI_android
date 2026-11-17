@@ -9,16 +9,19 @@ import type {
   SimState,
 } from "../../shared/types";
 import type { TrainingMode } from "../../shared/difficulty-controller";
+import type { DialogueCarry } from "../../shared/dialogue-controller";
 import { normalizeMemory } from "../../shared/conversation-memory";
 
 export interface Attempt {
   trainingMode?: TrainingMode;
+  carry?: Omit<DialogueCarry, "records" | "state">;
   id: string;
   scenario: Scenario;
   messages: Message[];
   difficulty: Difficulty;
   mode: "offline" | "ai";
   date: string;
+  startedAt?: string;
   seconds: number;
   cost: number;
   /* --- версия 2 (необязательные поля: старые попытки остаются валидными) --- */

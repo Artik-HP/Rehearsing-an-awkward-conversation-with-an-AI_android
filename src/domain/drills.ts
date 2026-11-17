@@ -18,7 +18,7 @@ import {
 } from "../../shared/simulation";
 import type { Classification } from "../../shared/simulation";
 import type { Difficulty, Scenario, SimState, Skill } from "../../shared/types";
-import { scenarios } from "./engine";
+import { scenarios } from "./catalog";
 
 export const drillKinds = ["guilt", "pressure", "objection", "twist", "memory", "ultimatum", "doubt", "deflect"] as const;
 export type DrillKind = (typeof drillKinds)[number];

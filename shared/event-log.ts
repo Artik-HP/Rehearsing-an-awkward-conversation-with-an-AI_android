@@ -19,11 +19,12 @@ export interface ConversationEvent {
   sourceEventIds?: string[];
 }
 
-export function eventsFromMessages(messages: readonly Message[], conversationId: string, sceneId = "scene-1"): ConversationEvent[] {
+export function eventsFromMessages(messages: readonly Message[], conversationId: string, sceneId = "scene-1", turnOffset = 0): ConversationEvent[] {
   const events: ConversationEvent[] = [];
   let sequence = 0;
-  let userTurn = 0;
+  let userTurn = turnOffset;
   const userEventByTurn = new Map<number, string>();
+  const eventByMessage = new Map<string, string>();
   const seenRecords = new Set<string>();
   const push = (e: Omit<ConversationEvent, "id" | "sequence" | "conversationId" | "sceneId">) => {
     sequence++;
@@ -34,12 +35,16 @@ export function eventsFromMessages(messages: readonly Message[], conversationId:
   for (const m of messages) {
     if (m.role === "user") userTurn++;
     const msg = push({ type: "message", speakerId: m.role === "user" ? "user" : (m.speaker ?? "character"), content: m.content });
+    if (m.id) eventByMessage.set(m.id, msg.id);
     if (m.role === "user") userEventByTurn.set(userTurn, msg.id);
     for (const r of (m.memorySnapshot?.records ?? []) as MemoryRecord[]) {
       if (seenRecords.has(r.id)) continue;
       seenRecords.add(r.id);
-      const source = userEventByTurn.get(r.turn);
-      push({ type: "memory_update", speakerId: "system", content: r.content, ...(source ? { sourceEventIds: [source] } : {}) });
+      const sources = r.source
+        ? [eventByMessage.get(r.source.messageId), eventByMessage.get(r.source.corroboration?.messageId ?? "")]
+        : [userEventByTurn.get(r.turn)];
+      const sourceEventIds = sources.filter((source): source is string => !!source);
+      push({ type: "memory_update", speakerId: "system", content: r.content, ...(sourceEventIds.length ? { sourceEventIds } : {}) });
     }
   }
   return events;
@@ -61,7 +66,14 @@ export function verifyLog(events: readonly ConversationEvent[]): string[] {
 
 /** Правка реплики: исходный журнал не меняется, создаётся ветка. */
 export function branchAt(events: readonly ConversationEvent[], sequence: number, replacement: string, branchId: string): ConversationEvent[] {
-  const prefix = events.filter((e) => e.sequence < sequence).map((e) => ({ ...e, conversationId: branchId, id: `${branchId}:${e.sequence}` }));
+  const kept = events.filter((event) => event.sequence < sequence);
+  const ids = new Map(kept.map((event) => [event.id, `${branchId}:${event.sequence}`]));
+  const prefix = kept.map((event) => ({
+    ...event,
+    conversationId: branchId,
+    id: ids.get(event.id)!,
+    ...(event.sourceEventIds ? { sourceEventIds: event.sourceEventIds.flatMap((id) => ids.get(id) ?? []) } : {}),
+  }));
   const original = events.find((e) => e.sequence === sequence);
   return [
     ...prefix,

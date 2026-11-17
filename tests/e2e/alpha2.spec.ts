@@ -193,10 +193,12 @@ test('preparation is accessible in both themes and a private draft cannot be sav
   expect(await page.evaluate(()=>document.documentElement.scrollWidth>innerWidth)).toBe(false);
  }
 });
-test("financial category contains eight V3 stories and is usable on mobile", async ({
+test("financial category contains fifteen stories including the eight V3 originals", async ({
   page,
 }) => {
   await page.goto("/#catalog");
+  await page.getByLabel("Категория", { exact: true }).selectOption("Финансы и долги");
+  await expect(page.locator(".scenario-card")).toHaveCount(15);
   await page.getByLabel("Поиск сценариев").fill("Финансы 3.0");
   await expect(page.locator(".scenario-card")).toHaveCount(8);
   await page

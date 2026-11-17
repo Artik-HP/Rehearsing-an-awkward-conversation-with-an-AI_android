@@ -7,11 +7,8 @@
  * и длины разговора. Свободный текст пользователя классифицируется
  * по объяснимым маркерам и влияет на состояние так же, как готовые фразы.
  */
-import seeds from "../data/seeds.json";
 import { buildScenario, terminalTexts } from "../../shared/graph";
 import type { Seed } from "../../shared/graph";
-import { v3ToScenario } from "../../shared/scenario-v3";
-import { v3Library } from "../data/v3";
 import { scenarioSchema } from "../../shared/types";
 import type {
   Branch,
@@ -37,14 +34,6 @@ import {
 import type { Classification, Tuning } from "../../shared/simulation";
 
 export { analyze } from "./analysis";
-
-/** Встроенная библиотека: проверена тестами, на устройстве строится без повторной проверки. */
-export const scenarios: Scenario[] = [
-  ...(seeds as Seed[]).map((seed) => buildScenario(seed, {}, false)),
-  // Авторские сценарии V3 добавляются после старых: порядок и индексы прежней библиотеки не меняются.
-  ...v3Library.map((s) => v3ToScenario(s, false)),
-];
-export const findScenario = (id: string) => scenarios.find((s) => s.id === id);
 
 /* ------------------------------------------------------------------ */
 /* Совместимость с версией 1.0                                         */

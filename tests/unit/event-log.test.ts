@@ -30,6 +30,11 @@ describe("7.0 §6: журнал событий", () => {
     const broken = [log[0], { ...log[1], sequence: 5 }, { ...log[2], sourceEventIds: ["нет"] }];
     expect(verifyLog(broken).length).toBeGreaterThanOrEqual(2);
   });
+  it("при ветвлении после записи памяти переносит её ссылки в общий префикс", () => {
+    const branch = branchAt(log, 5, "Понял, вернёмся к этому позже.", "c1-b");
+    expect(verifyLog(branch)).toEqual([]);
+    expect(branch.find((event) => event.type === "memory_update")?.sourceEventIds).toEqual(["c1-b:2"]);
+  });
 });
 
 describe("7.0 §18: разнообразие речи", () => {
@@ -45,4 +50,15 @@ describe("7.0 §18: разнообразие речи", () => {
     expect(r.topStartShare).toBeLessThan(0.5);
     expect(r.boilerplate).toBe(0);
   });
+});
+it("выделяет латиницу и повтор плана, различая новую дату и названия", () => {
+  const report = speechVariety([
+    "Хорошая idea, напишу вечером в Telegram.",
+    "Напишу вечером, договорились.",
+    "Я напишу вечером.",
+    "Завтра напишу утром, если будет сеть.",
+  ]);
+  expect(report.latinSlips).toEqual([1]);
+  expect(report.repeatedPlans).toEqual([]);
+  expect(speechVariety(["Я напишу вечером.", "Напишу вечером!", "Вечером я напишу."]).repeatedPlans).toEqual([3]);
 });

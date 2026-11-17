@@ -62,6 +62,39 @@ export const dialogueOutput = z.object({
   end: z.boolean().optional().catch(undefined),
   safety: z.boolean().optional().catch(undefined),
 });
+/** Формат OpenRouter для Haiku. Ограничения длины и диапазона остаются в Zod. */
+export const dialogueResponseFormat = {
+  type: "json_schema",
+  json_schema: {
+    name: "dialogue_turn",
+    strict: true,
+    schema: {
+      type: "object",
+      properties: {
+        reply: { type: "string" },
+        stateDelta: {
+          type: "object",
+          properties: Object.fromEntries(stateKeys.map((key) => [key, { type: "number" }])),
+          additionalProperties: false,
+        },
+        twist: { anyOf: [
+          { type: "null" },
+          {
+            type: "object",
+            properties: { type: { type: "string", enum: twistTypes }, reason: { type: "string" } },
+            required: ["type", "reason"],
+            additionalProperties: false,
+          },
+        ] },
+        newFacts: { type: "array", items: { type: "string" } },
+        end: { type: "boolean" },
+        safety: { type: "boolean" },
+      },
+      required: ["reply", "stateDelta", "twist", "newFacts", "end", "safety"],
+      additionalProperties: false,
+    },
+  },
+} as const;
 /** AI Communication Coach — короткие советы. */
 export const coachOutput = z.object({
   summary: text(800),

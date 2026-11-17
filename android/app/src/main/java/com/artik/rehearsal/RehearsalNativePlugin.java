@@ -291,7 +291,7 @@ public class RehearsalNativePlugin extends Plugin {
         final String body = call.getString("body");
         final String requestId = call.getString("requestId", "");
         if (!requestId.matches("[a-zA-Z0-9-]{1,80}")) { call.reject("Неверный идентификатор запроса."); return; }
-        if (!(path.equals("/models") && body == null || path.equals("/chat/completions") && body != null)) {
+        if (!((path.equals("/models") || path.equals("/key")) && body == null || path.equals("/chat/completions") && body != null)) {
             call.reject("Недопустимый маршрут API."); return;
         }
         if (body != null) {
@@ -340,7 +340,16 @@ public class RehearsalNativePlugin extends Plugin {
                         }
                     }
                 }
-                JSObject result = new JSObject(); result.put("status", status); result.put("body", output.toString("UTF-8"));
+                String payload = output.toString("UTF-8");
+                if (path.equals("/key") && status == 200) {
+                    JSONObject keyData = new JSONObject(payload).getJSONObject("data");
+                    JSONObject allowed = new JSONObject();
+                    for (String field : new String[]{"usage_daily", "limit_remaining", "limit", "limit_reset"}) {
+                        if (keyData.has(field)) allowed.put(field, keyData.get(field));
+                    }
+                    payload = new JSONObject().put("data", allowed).toString();
+                }
+                JSObject result = new JSObject(); result.put("status", status); result.put("body", payload);
                 String retry = connection.getHeaderField("Retry-After"); if (retry != null) result.put("retryAfter", retry);
                 if (state.cancelled) call.reject("Запрос отменён.", "NETWORK_CANCELLED");
                 else call.resolve(result);

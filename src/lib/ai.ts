@@ -1,6 +1,7 @@
 import type { AIRequest, AIResult, ModelInfo } from "../../shared/types";
 import { DEFAULT_MODEL } from "../../shared/types";
 import { createGateway } from "../../shared/gateway";
+import type { KeyUsage } from "../../shared/gateway";
 import { isAndroid, native } from "./native";
 import { nativeFetch } from "./native-fetch";
 // Secrets live in this module's memory, never in persistent browser storage.
@@ -91,6 +92,9 @@ export const ai = {
       throw new Error("Добавьте ключ OpenRouter в настройках приложения.");
     return { models: await nativeGateway.models("native-keystore") };
   },
+  keyUsage: async (signal?: AbortSignal) => isAndroid
+    ? nativeGateway.keyUsage((await native.keyStatus()).configured ? "native-keystore" : "", signal)
+    : request<KeyUsage>("key-usage", undefined, signal),
   send: async (body: AIRequest, signal?: AbortSignal) => {
     if (!isAndroid) return request<AIResult>("ai", body, signal);
     if (!(await native.keyStatus()).configured)

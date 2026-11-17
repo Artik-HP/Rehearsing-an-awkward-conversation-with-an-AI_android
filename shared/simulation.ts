@@ -430,6 +430,17 @@ export function initialState(
   };
 }
 
+/** Состояние приближается к обычной реакции персонажа между встречами. */
+export function stateAfterBreak(state: SimState, baseline: SimState, days: number): SimState {
+  const next = { ...baseline };
+  for (const key of stateKeys) {
+    const halfLife = key === "irritation" || key === "threat" ? 1 : 7;
+    const retained = 2 ** (-Math.max(0, days) / halfLife);
+    next[key] = clamp(baseline[key] + (state[key] - baseline[key]) * retained);
+  }
+  return next;
+}
+
 /** Базовое влияние типа реплики пользователя на состояние собеседника. */
 export const skillEffects: Record<Skill, Partial<SimState>> = {
   clear: { trust: 3, openness: 4, threat: 3, interest: 2, certainty: -3 },

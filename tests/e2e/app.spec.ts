@@ -225,7 +225,7 @@ test("cloud consent, provider failure, escaped HTML and offline fallback", async
   );
   expect(sent).toBe(1);
   await page
-    .getByRole("button", { name: "Продолжить автономно с первой реплики" })
+    .getByRole("button", { name: "Продолжить автономно", exact: true })
     .click();
   await page.getByLabel("Своя реплика").fill("<img src=x onerror=alert(1)>");
   await page.getByRole("button", { name: "Отправить реплику" }).click();

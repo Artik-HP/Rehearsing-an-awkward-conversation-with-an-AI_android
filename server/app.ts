@@ -108,6 +108,13 @@ export function createApp(options: ServerOptions = {}) {
       next(error);
     }
   });
+  app.get("/api/key-usage", async (req, res, next) => {
+    try {
+      res.json(await gateway.keyUsage(key(req)));
+    } catch (error) {
+      next(error);
+    }
+  });
   app.post("/api/ai", async (req, res, next) => {
     const control = new AbortController();
     const disconnect = () => {

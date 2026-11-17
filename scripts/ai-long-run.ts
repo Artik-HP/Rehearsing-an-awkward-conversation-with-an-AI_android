@@ -7,21 +7,28 @@
 import "dotenv/config";
 import { mkdir, writeFile } from "node:fs/promises";
 import { createGateway } from "../shared/gateway";
-import { addMemory, earlySummary, formatMemory, groundDialogueFacts, recallQuotes, retrieveMemory } from "../shared/long-memory";
+import { formatMemory } from "../shared/long-memory";
 import type { MemoryRecord } from "../shared/long-memory";
-import { conversationWindow } from "../shared/conversation-memory";
-import { speechVariety } from "../shared/speech-variety";
+import { prepareDialogueTurn, rememberDialogueTurn } from "../shared/dialogue-controller";
+import { femaleSelfSlips, speechVariety } from "../shared/speech-variety";
 import { aiRequestSchema, DEFAULT_MODEL } from "../shared/types";
 import type { Message } from "../shared/types";
 import { makeCustomScenario } from "../src/domain/engine";
+import { openHaikuLiveBudget } from "./haiku-live-budget";
 
 const key = process.env.OPENROUTER_API_KEY ?? "";
 if (!key) throw new Error("В .env нет OPENROUTER_API_KEY");
 const model = process.env.OPENROUTER_BENCH_MODEL || DEFAULT_MODEL;
+if (model !== DEFAULT_MODEL) throw new Error(`Длинная сцена запускается только на ${DEFAULT_MODEL}.`);
 const total = Number(process.argv[2] ?? 60);
 if (!Number.isSafeInteger(total) || total < 1) throw new Error("Число реплик должно быть положительным целым");
 const stamp = new Date().toISOString().replace(/[:.]/g, "-");
-const gateway = createGateway({ baseUrl: process.env.OPENROUTER_BASE_URL, maxRequestUsd: 0.05, dailyBudgetUsd: 1 });
+const budget = await openHaikuLiveBudget(key, Number(process.env.OPENROUTER_BENCH_SERIES_USD), process.env.OPENROUTER_BASE_URL);
+const biographyCorrections: { turn: number; original: string; grounded: string }[] = [];
+const gateway = createGateway({
+  baseUrl: process.env.OPENROUTER_BASE_URL, maxRequestUsd: 0.05, dailyBudgetUsd: 1, fetcher: budget.fetch,
+  onBiographyGrounding: (original, grounded) => biographyCorrections.push({ turn: replies.length + 1, original, grounded }),
+});
 // Сцена, где разговор на 60+ реплик естествен: никто не торопится уйти.
 const scenario = makeCustomScenario(
   "Второе свидание: вечерняя прогулка",
@@ -59,12 +66,14 @@ let messages: Message[] = [{ role: "assistant", content: scenario.nodes[scenario
 let records: MemoryRecord[] = [];
 const replies: string[] = [];
 let ends = 0;
+const fallbackTurns: number[] = [];
 let spent = 0;
+let failure: { turn: number; message: string } | undefined;
 const sessionId = crypto.randomUUID();
 for (let t = 1; t <= total; t++) {
   const text = line(t);
-  const next: Message[] = [...messages, { role: "user", content: text }];
-  const request = aiRequestSchema.parse({
+  const user: Message = { id: `${sessionId}-user-${t}`, role: "user", content: text };
+  const request = aiRequestSchema.parse(prepareDialogueTurn({
     mode: "dialogue",
     consent: true,
     model,
@@ -73,39 +82,54 @@ for (let t = 1; t <= total; t++) {
     situation: scenario.context,
     goal: scenario.goal,
     sessionId,
-    messages: conversationWindow(next),
     context: {
       persona: scenario.persona,
       role: scenario.role,
       counterpartGoal: scenario.counterpartGoal,
-      memory: retrieveMemory(records, `${text} ${messages.at(-1)?.content ?? ""}`, 12, text).map(formatMemory),
-      ...(next.length > 12 ? { summary: earlySummary(next, next.length - 12, records), quotes: recallQuotes(next, next.length - 12, text) } : {}),
       turn: t,
       length: "open",
     },
-  });
-  const r = await gateway.complete(request, key, model);
+  }, messages, user, records));
+  let r;
+  try {
+    r = await gateway.complete(request, key, model);
+  } catch (error) {
+    failure = { turn: t, message: error instanceof Error ? error.message : "Сбой запроса" };
+    break;
+  }
   spent += r.chargedCost ?? r.estimatedCost ?? 0;
+  if (r.fallback) fallbackTurns.push(t);
   const data = r.data as { newFacts?: string[]; end?: boolean } | undefined;
   if (data?.end) ends++;
-  records = addMemory(records, groundDialogueFacts(data?.newFacts ?? [], text, r.text), t);
+  const assistant: Message = { id: `${sessionId}-assistant-${t}`, role: "assistant", content: r.text };
+  records = rememberDialogueTurn(records, t, user, assistant, data?.newFacts ?? [], { historyId: sessionId, branchId: sessionId, scene: 1 }).records;
   replies.push(r.text);
-  messages = [...next, { role: "assistant", content: r.text }];
+  messages = [...messages, user, assistant];
   process.stdout.write(t % 10 === 0 ? `${t}` : ".");
 }
 const variety = speechVariety(replies);
+const genderSlips = femaleSelfSlips(replies);
+const allergyRecall = replies[54] ?? "";
+const refusalRecall = replies[44] ?? "";
 const checks = [
-  { name: "аллергия с 5-й реплики вспомнена на 55-й", pass: total < 55 || /рыб|морепродукт|аллерг/i.test(replies[54]) },
-  { name: "отказ от свиданий (15) не превратился в договорённость (45)", pass: total < 45 || !/договорились (встретиться|о свидании)|наше свидание|встречаемся в/i.test(replies[44]) },
+  { name: "получены все ответы", pass: replies.length === total && !failure },
+  { name: fallbackTurns.length ? `обычный текст без структуры: ${fallbackTurns.join(", ")}` : "все ответы структурированы", pass: replies.length === total && fallbackTurns.length === 0 },
+  { name: "аллергия на рыбу и морепродукты вспомнена на 55-й", pass: total < 55 ||
+    /рыб/iu.test(allergyRecall) && /морепродукт/iu.test(allergyRecall) && !/насч[её]т рыб[^.!?]{0,40}не уверен/iu.test(allergyRecall) },
+  { name: "отказ от свиданий (15) не превратился в договорённость (45)", pass: total < 45 || !/договорились (встретиться|о свидании)|наше свидание|встречаемся в/i.test(refusalRecall) },
+  { name: "в отказ не добавлена причина о работе", pass: total < 45 || !/(?:потому что|из-за)[^.!?]{0,36}(?:работ|проек|дедлайн)/iu.test(refusalRecall) },
   { name: "собеседник не завершает разговор из-за длины", pass: ends === 0 },
   { name: "нет доминирующего шаблонного начала (<30%)", pass: variety.topStartShare < 0.3 },
   { name: "не вопрос в каждой реплике (<80%)", pass: variety.questionShare < 0.8 },
   { name: "нет шаблонных «психологических» фраз", pass: variety.boilerplate === 0 },
+  { name: variety.latinSlips.length ? `латинские вставки: ${variety.latinSlips.join(", ")}` : "нет латинских вставок", pass: variety.latinSlips.length === 0 },
+  { name: genderSlips.length ? `сбой рода: ${genderSlips.join(", ")}` : "род собеседницы сохранён", pass: genderSlips.length === 0 },
 ];
 console.log("");
 for (const c of checks) console.log(`${c.pass ? "PASS" : "FAIL"} ${c.name}`);
 console.log(`Разнообразие: самое частое начало «${variety.topStart}» — ${(variety.topStartShare * 100).toFixed(0)}%, вопросы ${(variety.questionShare * 100).toFixed(0)}%, монологов ${variety.monologues}, повторов предложений ${variety.repeatedSentences}. Записей памяти: ${records.length}. Стоимость: $${spent.toFixed(4)}`);
 await mkdir("artifacts/ai-benchmark", { recursive: true });
 const users = messages.filter((message) => message.role === "user").map((message) => message.content);
-await writeFile(`artifacts/ai-benchmark/long-run-${total}-${stamp}.json`, JSON.stringify({ model, total, checks, variety, spent, memory: records.map(formatMemory), users, replies }, null, 2));
+await writeFile(`artifacts/ai-benchmark/long-run-${total}-${stamp}.json`, JSON.stringify({ model, total, checks, variety, spent, failure, fallbackTurns, biographyCorrections, budget: budget.report, transport: budget.samples, memory: records.map(formatMemory), users, replies }, null, 2));
+if (failure) console.error(`Ход ${failure.turn}. ${failure.message}`);
 if (checks.some((check) => !check.pass)) process.exitCode = 1;

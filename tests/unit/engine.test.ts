@@ -1,12 +1,11 @@
 import { describe, expect, it } from "vitest";
 import {
-  findScenario,
   makeCustomScenario,
   nextNode,
-  scenarios,
   startState,
   step,
 } from "../../src/domain/engine";
+import { findScenario, scenarios } from "../../src/domain/catalog";
 import { analyze, analyzeConversation } from "../../src/domain/analysis";
 import {
   bossScenario,

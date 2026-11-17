@@ -1,10 +1,12 @@
 // Read-only fingerprint of every user store, including Blob bytes. No record text leaves the WebView.
 import { execFileSync } from "node:child_process";
 import { mkdir, readFile, writeFile } from "node:fs/promises";
+import { join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { chromium } from "@playwright/test";
 const serial = process.env.ANDROID_SERIAL;
 const label = process.argv[2];
+const snapshotDir = process.env.REHEARSAL_DEVICE_SNAPSHOT_DIR || "artifacts/audit-v3";
 if (!serial || !["before", "after"].includes(label))
   throw new Error("ANDROID_SERIAL is required; argument: before or after.");
 const adb = fileURLToPath(
@@ -95,6 +97,7 @@ try {
       databaseVersion: db.version,
       stores,
       settingsHash: await hash(settings),
+      draftHash: await hash(localStorage.getItem("rehearsal-draft") ?? ""),
       legacySettingsHash: await hash(JSON.stringify(legacy)),
       // 4.0: поля, которые новая версия дописывает при первом запуске. Без них строка
       // настроек должна побайтно совпасть с прежней — значит, значения владельца не тронуты.
@@ -117,7 +120,7 @@ try {
   };
   if (label === "after") {
     const before = JSON.parse(
-      await readFile("artifacts/audit-v3/device-before.json", "utf8"),
+      await readFile(join(snapshotDir, "device-before.json"), "utf8"),
     );
     result.preserved = Object.entries(before.stores).every(
       ([name, value]) =>
@@ -129,11 +132,12 @@ try {
       before.settingsHash === data.additiveStrippedHash;
     result.settingsMigrationAdditive =
       before.settingsHash !== data.settingsHash && result.settingsPreserved;
-    result.keyStillConfigured = before.keyConfigured && data.keyConfigured;
+    result.keyStatePreserved = before.keyConfigured === data.keyConfigured;
+    result.draftPreserved = before.draftHash === undefined || before.draftHash === data.draftHash;
   }
-  await mkdir("artifacts/audit-v3", { recursive: true });
+  await mkdir(snapshotDir, { recursive: true });
   await writeFile(
-    `artifacts/audit-v3/device-${label}.json`,
+    join(snapshotDir, `device-${label}.json`),
     JSON.stringify(result, null, 2),
   );
   console.log(
@@ -149,6 +153,7 @@ try {
       ),
       preserved: result.preserved,
       settingsPreserved: result.settingsPreserved,
+      draftPreserved: result.draftPreserved,
       keyConfigured: result.keyConfigured,
     }),
   );
@@ -156,7 +161,7 @@ try {
     label === "after" &&
     (!result.preserved ||
       !result.settingsPreserved ||
-      !result.keyStillConfigured)
+      !result.keyStatePreserved || !result.draftPreserved)
   )
     throw new Error(
       "Device preservation check failed; investigate without clearing data.",

@@ -1,5 +1,6 @@
 import { describe, expect, it } from "vitest";
-import { findScenario, scenarios, startState, step } from "../../src/domain/engine";
+import { startState, step } from "../../src/domain/engine";
+import { findScenario, scenarios } from "../../src/domain/catalog";
 import {
   judgeDrill,
   keptPosition,

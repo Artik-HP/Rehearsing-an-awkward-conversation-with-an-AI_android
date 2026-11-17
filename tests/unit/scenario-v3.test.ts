@@ -11,7 +11,8 @@ import {
 import type { ScenarioV3 } from "../../shared/scenario-v3";
 import { v3Library } from "../../src/data/v3";
 import { partnerCancelledWeekend as ref } from "../../src/data/v3/partner-cancelled-weekend";
-import { scenarios, startState, step } from "../../src/domain/engine";
+import { startState, step } from "../../src/domain/engine";
+import { scenarios } from "../../src/domain/catalog";
 import { difficulties, scenarioSchema } from "../../shared/types";
 import { maxTurnsFor } from "../../shared/simulation";
 
@@ -89,6 +90,14 @@ describe("ScenarioV3: валидатор ловит нарушения", () => {
   });
   it("повтор с терминального узла", () => {
     expect(errorsOf((s) => (s.retraining.repeatFrom = ["agreement-end"]))).toMatch(/agreement-end/);
+  });
+  it("проверяет факт на всех путях, в том числе через альтернативную реакцию", () => {
+    const scenario = clone();
+    scenario.nodes.calm.reveals = ["schedule"];
+    scenario.nodes["pause-end"].requires = ["schedule"];
+    expect(validateV3(scenario).errors.join(" ")).toContain("факт «schedule» известен не на всех путях");
+    scenario.background.knownFacts = ["schedule"];
+    expect(validateV3(scenario).errors).toEqual([]);
   });
   it("лишние поля отклоняются строгой схемой", () => {
     expect(scenarioV3Schema.safeParse({ ...clone(), extra: 1 }).success).toBe(false);

@@ -2,6 +2,7 @@ import { describe, expect, it, vi } from "vitest";
 import request from "supertest";
 import { createApp } from "../../server/app";
 import { DEFAULT_MODEL } from "../../shared/types";
+import { createGateway } from "../../shared/gateway";
 
 const catalog = {
   data: [
@@ -35,6 +36,13 @@ function mockFetch(chat: () => Response = () => Response.json(result)) {
   ) as unknown as typeof fetch;
 }
 describe("secure API", () => {
+  it("показывает бюджет ключа без меток и идентификаторов провайдера", async () => {
+    const fetcher = vi.fn(async () => Response.json({ data: { label: "private label", creator_user_id: "private id", usage_daily: 1.93, limit_remaining: 0.07, limit: 2, limit_reset: "daily" } }));
+    const result = await request(createApp({ apiKey: "private-key", fetcher })).get("/api/key-usage");
+    expect(result.status).toBe(200);
+    expect(result.body).toEqual({ todayUsd: 1.93, remainingUsd: 0.07, limitUsd: 2, resetsDaily: true });
+    expect(fetcher).toHaveBeenCalledWith("https://openrouter.ai/api/v1/key", expect.objectContaining({ method: "GET", redirect: "error" }));
+  });
   it("works without a configured key for local features, but blocks AI", async () => {
     const app = createApp({ fetcher: mockFetch() });
     expect((await request(app).get("/api/config")).body.configured).toBe(false);
@@ -67,11 +75,22 @@ describe("secure API", () => {
         return Response.json({ data: [{ ...catalog.data[0], id: DEFAULT_MODEL }] });
       }
       const payload = JSON.parse(String(init?.body));
-      expect(payload.max_tokens).toBe(1200);
+      expect(payload.max_tokens).toBe(2000);
       expect(payload.reasoning).toEqual({ effort: "low" });
+      expect(payload.provider).toEqual({ data_collection: "deny", require_parameters: true });
+      expect(payload.response_format).toMatchObject({
+        type: "json_schema",
+        json_schema: { strict: true, schema: { additionalProperties: false, required: ["reply", "stateDelta", "twist", "newFacts", "end", "safety"] } },
+      });
       expect(payload.messages).toHaveLength(2);
       expect(payload.messages[0].content).toContain("Поле role задаёт автора");
       expect(payload.messages[0].content).toContain("Общие прошлые события подтверждай только по исходным репликам и памяти");
+      expect(payload.messages[0].content).toContain("Если день назван для другого события, не переноси его сюда");
+      expect(payload.messages[0].content).toContain("Длительность ожидания и день недели неизвестны");
+      expect(payload.messages[0].content).toContain("Сохраняй разницу между предложением помочь и выполненной помощью");
+      expect(payload.messages[0].content).toContain("В reply используй русские слова");
+      expect(payload.messages[0].content).toContain("Отделяй собственное мнение сейчас от биографии");
+      expect(payload.messages[0].content).toContain("Для аналогии с работой пользователя бери пример из своей профессии");
       expect(payload.messages[0].content.indexOf("Общие прошлые события подтверждай")).toBeLessThan(
         payload.messages[0].content.indexOf("Поле role задаёт автора"),
       );
@@ -90,6 +109,43 @@ describe("secure API", () => {
     });
     expect(response.status).toBe(200);
     expect(response.body.data.reply).toBe("Мне важно, чтобы ты писал заранее.");
+  });
+  it("Haiku получает подсказку о вступлении, даже если одно подтверждение уже чередовалось с другой фразой", async () => {
+    const fetcher: typeof fetch = async (url, init) => {
+      if (String(url).endsWith("/models")) return Response.json({ data: [{ ...catalog.data[0], id: DEFAULT_MODEL }] });
+      const payload = JSON.parse(String(init?.body));
+      expect(payload.messages[0].content).toContain("Один из недавних ответов уже начинался с подтверждения");
+      return Response.json({ choices: [{ finish_reason: "stop", message: { content: '{"reply":"Посмотрим, как это сработает."}' } }] });
+    };
+    const app = createApp({ apiKey: "test-key", fetcher });
+    const result = await request(app).post("/api/ai").send({
+      ...body, model: DEFAULT_MODEL, context: { role: "Катя" },
+      messages: [
+        { role: "assistant", content: "Хорошо, напиши ближе к вечеру." },
+        { role: "user", content: "Напишу." },
+        { role: "assistant", content: "Буду ждать." },
+        { role: "user", content: "Если устанешь, напиши завтра." },
+      ],
+    });
+    expect(result.status).toBe(200);
+  });
+  it.each([
+    ["Она работает за ноутбуком в кофейне по утрам.", "Точный срок не назову. Я тут работаю по утрам. Буду здесь через две недели. Через десять минут у меня созвон.", true],
+    ["Она живёт в этом районе два года и работает в кофейне по утрам.", "Да вроде года два, может чуть больше. Я тут работаю по утрам. Буду здесь через две недели. Через десять минут у меня созвон.", false],
+  ])("не закрепляет срок, которого нет в исходной сцене (%s)", async (situation, expected, adjusted) => {
+    const original = "Да вроде года два, может чуть больше. Я тут работаю по утрам. Буду здесь через две недели. Через десять минут у меня созвон.";
+    const newFacts = ["Собеседница живёт в районе два года"];
+    const fetcher: typeof fetch = async (url) => String(url).endsWith("/models")
+      ? Response.json({ data: [{ ...catalog.data[0], id: DEFAULT_MODEL }] })
+      : Response.json({ choices: [{ finish_reason: "stop", message: { content: JSON.stringify({ reply: original, newFacts }) } }] });
+    const onBiographyGrounding = vi.fn();
+    const result = await createGateway({ fetcher, onBiographyGrounding }).complete({
+      ...body, model: DEFAULT_MODEL, situation, context: { role: "Девушка в кофейне" },
+      messages: [{ role: "user", content: "Ты давно бываешь в этом районе?" }],
+    }, "test-key");
+    expect(result).toMatchObject({ text: expected, data: { reply: expected, newFacts: adjusted ? [] : newFacts } });
+    if (adjusted) expect(onBiographyGrounding).toHaveBeenCalledExactlyOnceWith(original, expected);
+    else expect(onBiographyGrounding).not.toHaveBeenCalled();
   });
   it("сохраняет обычные сообщения Haiku для нескольких участников и для объёмного тела", async () => {
     const fetcher = vi.fn(async (url: Parameters<typeof fetch>[0], init?: RequestInit) => {
@@ -121,6 +177,40 @@ describe("secure API", () => {
       context: { role: "Коллега", summary: "слово ".repeat(250), memory: Array.from({ length: 12 }, () => "пример ".repeat(40)) },
     });
     expect(large.status).toBe(200);
+  });
+  it("проверяет полный UTF-8 запрос и сохраняет последнюю реплику при сокращении окна", async () => {
+    const latest = '😀я\\"'.repeat(800);
+    const fetcher = vi.fn(async (url: Parameters<typeof fetch>[0], init?: RequestInit) => {
+      if (String(url).endsWith("/models")) return Response.json({ data: [{ ...catalog.data[0], id: DEFAULT_MODEL }] });
+      expect(Buffer.byteLength(String(init?.body))).toBeLessThanOrEqual(65536);
+      const payload = JSON.parse(String(init?.body));
+      expect(payload.stream).toBe(false);
+      expect(payload.max_tokens).toBe(2000);
+      expect(payload.messages.length).toBeLessThanOrEqual(15);
+      const last = payload.messages.at(-1);
+      const dialogue = last.content.startsWith('{"dialogue":') ? JSON.parse(last.content).dialogue : payload.messages;
+      expect(dialogue.at(-1)).toEqual({ role: "user", content: latest });
+      expect(dialogue).not.toContainEqual({ role: "assistant", content: "1" + latest.slice(2) });
+      return Response.json({ choices: [{ message: { content: '{"reply":"Хорошо."}' } }] });
+    });
+    const gateway = createGateway({ fetcher, maxRequestUsd: 1 });
+    await gateway.complete({
+      ...body,
+      mode: "dialogue",
+      difficulty: "medium",
+      style: "neutral",
+      model: DEFAULT_MODEL,
+      messages: [
+        ...Array.from({ length: 2 }, (_, i) => ({ role: "assistant" as const, content: `${i + 1}` + latest.slice(2) })),
+        { role: "user", content: latest },
+      ],
+      context: {
+        role: "Собеседница",
+        memory: ["Пользователь просил заранее предупредить о паузе."],
+        setup: Object.fromEntries(Array.from({ length: 14 }, (_, i) => [`Параметр ${i}`, "&".repeat(600)])),
+      },
+    }, "test-key");
+    expect(fetcher).toHaveBeenCalledTimes(2);
   });
   it("never forwards missing consent, audio, or unavailable models", async () => {
     const fetcher = mockFetch();

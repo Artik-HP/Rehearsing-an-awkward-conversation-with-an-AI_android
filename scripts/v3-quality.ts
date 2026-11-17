@@ -2,7 +2,7 @@
 import fs from "node:fs";
 import { crossCheckV3, qualityCard, qualityCriteria } from "../shared/scenario-v3";
 import { v3Library } from "../src/data/v3";
-import { scenarios } from "../src/domain/engine";
+import { scenarios } from "../src/domain/catalog";
 
 const cross = crossCheckV3(v3Library, scenarios.filter((s) => !s.v3));
 const icon = { pass: "✓", warn: "⚠", expert: "эксп." } as const;

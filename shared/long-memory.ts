@@ -16,6 +16,15 @@ import type { Message } from "./types.js";
 export const memoryKinds = ["refusal", "boundary", "promise", "agreement", "preference", "event", "fact"] as const;
 export type MemoryKind = (typeof memoryKinds)[number];
 export type MemoryOwner = "user" | "counterpart" | "both" | "unknown";
+export interface MemorySource {
+  historyId: string;
+  branchId: string;
+  scene: number;
+  messageId: string;
+  author: Message["role"];
+  quote: string;
+  corroboration?: { messageId: string; author: Message["role"]; quote: string };
+}
 export interface MemoryRecord {
   id: string;
   kind: MemoryKind;
@@ -25,6 +34,7 @@ export interface MemoryRecord {
   turn: number;
   /** disputed — найдено противоречие; assumption — чьё-то предположение, а не подтверждённый факт. */
   status: "active" | "disputed" | "assumption";
+  source?: MemorySource;
 }
 export const memoryKindLabels: Record<MemoryKind, string> = {
   refusal: "отказ",
@@ -189,7 +199,7 @@ export const isAssumption = (text: string) => /(думает, что|кажет�
 // История A, ход 3: ответ на «я, кстати, вообще не пью алкоголь» записал
 // ограничение за Верой. Исправляем только явно высказанное ограничение,
 // сохраняя отдельное заявление собеседника, если он тоже сказал это о себе.
-const declaresSobriety = /^(?:кстати,\s+)?я(?:,\s+кстати,)?\s+(?:(?:вообще|совсем)\s+)?не пью алкоголь(?=\s*(?:[.!…]|$|[—–-]\s*уже лет\s))/iu;
+export const declaresSobriety = /^(?:кстати,\s+)?я(?:,\s+кстати,)?\s+(?:(?:вообще|совсем)\s+)?не пью алкоголь(?=\s*(?:[.!…]|$|,\s*(?:поэтому|так что)(?!\p{L})|[—–-]\s*уже лет\s))/iu;
 const attributedSobriety = /^(?:собеседни(?:к|ца)(?:\s+\([^)]+\))?|она|он)(?:\s+[а-яё]+){0,2}\s+не пь[её]т алкоголь(?!\p{L})/iu;
 // B #20: прямая просьба не появилась ни в одной заметке модели.
 const directPaceRequest = /^(?:для меня важно|мне важно|я прошу) (не (?:торопиться|спешить))(?: (в отношениях|с отношениями|со сближением)(?=[.!…]|$)|[.!…]\s+давай пока (без громких слов(?: и без планов на годы впер[её]д)?)(?=[,.!?…]|$))/iu;
@@ -215,19 +225,24 @@ export function groundDialogueFacts(candidates: readonly string[], userText: str
  * того же владельца про ту же тему имеет противоположную полярность («любит» /
  * «не любит»), обе помечаются disputed: память не перезаписывается молча.
  */
-export function addMemory(records: readonly MemoryRecord[], candidates: readonly string[], turn: number): MemoryRecord[] {
+export function addMemory(records: readonly MemoryRecord[], candidates: readonly string[], turn: number, sources?: ReadonlyMap<string, MemorySource>, unconfirmed?: ReadonlySet<string>): MemoryRecord[] {
   let out = records.map((r) => ({ ...r }));
   for (const raw of candidates) {
     const content = raw.trim().replace(/\s+/g, " ").slice(0, 300);
     if (content.length < 3) continue;
+    const owner = classifyOwner(content);
     // Дубликат — только с той же полярностью: «любит» и «не любит» не склеиваются.
-    if (out.some((r) => norm(r.content) === norm(content) || (similar(r.content, content) >= 0.9 && negated(r.content) === negated(content)))) continue;
+    if (out.some((r) => r.owner === owner && (norm(r.content) === norm(content) || (similar(r.content, content) >= 0.9 && negated(r.content) === negated(content))))) continue;
     // 7.0 §5: гипотетическое не записывается; предположение помечается как предположение.
     if (isHypothetical(content)) continue;
-    const owner = classifyOwner(content);
     const kind = classifyKind(content);
-    const record: MemoryRecord = { id: `m${turn}-${out.length}`, kind, owner, content, turn, status: isAssumption(content) ? "assumption" : "active" };
+    let index = out.length;
+    while (out.some((record) => record.id === `m${turn}-${index}`)) index++;
+    const record: MemoryRecord = { id: `m${turn}-${index}`, kind, owner, content, turn, status: unconfirmed?.has(raw) || isAssumption(content) ? "assumption" : "active" };
+    const source = sources?.get(raw);
+    if (source) record.source = source;
     for (const old of out) {
+      if (record.status === "assumption" || old.status === "assumption") continue;
       if (old.owner !== owner && old.owner !== "unknown" && owner !== "unknown") continue;
       // Обещания, договорённости и события меняются со временем: «пока не подтвердила» → «подтвердила» —
       // развитие, а не противоречие (история A: 18 ложных «ПРОТИВОРЕЧИЕ» на 100 реплик).
@@ -255,12 +270,32 @@ export function addMemory(records: readonly MemoryRecord[], candidates: readonly
  */
 /** Число цифрами или словом: «16», «шестнадцать», «в восемь». */
 const numeric = /\d|(^|[\s,.])(один|одна|два|две|три|четыр|пят|шест|сем|восем|девят|десят|одиннадцат|двенадцат|тринадцат|четырнадцат|пятнадцат|шестнадцат|семнадцат|восемнадцат|девятнадцат|двадцат|тридцат|сорок|пятьдесят)/i;
+const semanticTopics = [
+  /алкогол|спиртн|трезв|напит(?:ок|ки|ков)|без вина|коктейл/iu,
+  /стакан|салфет|пролил|облил|опрокин|разлил|неловк.*ярмарк/iu,
+  /комикс|манеж|графическ\p{L}* роман|выставк/iu,
+  /дежур|сутк|суточн|скоро[йя]|ночн\p{L}* смен|выезд\p{L}* бригад|о сменах/iu,
+  /тороп|не спеш|сближени|громк\p{L}* слов|темп\p{L}* отношен|форсир/iu,
+  /частот\p{L}* встреч|раз в неделю|еженедел|как часто вид|периодичност/iu,
+  /привяж|привяза|бросят|боязнь расставани|страх потерять|сильн\p{L}* чувств/iu,
+  /загород|за город|подальше от города|собственн\p{L}* дом|жизн\p{L}* за пределами/iu,
+  /телефон|разряд|батаре|без заряд|не позвон|не выш\p{L}* на связь/iu,
+  /концерт|выступлен|не приш\p{L}*(?: меня)? послушать|сцен\p{L}* в прошлом месяце/iu,
+  /сестр|экзамен\p{L}* ан[еяюи]|ан[еяюи].*лет|родственниц\p{L}* уч/iu,
+  /высот|крыш|колес\p{L}* обозрен|смотров|небоскр/iu,
+  /испанск|языков\p{L}* курс|языков\p{L}* заняти|урок\p{L}* языка/iu,
+  /бывш\p{L}* (?:партн|девуш)|прежн\p{L}* отношен|моей бывшей|прошл\p{L}* девуш/iu,
+  /звукореж|звукозапис|сведени\p{L}* звука|записыва\p{L}* группы|работ\p{L}* с микрофон/iu,
+  /кем (?:я |ты )?работа|професси|чем (?:я |ты )?занима\p{L}*|звукореж|ветеринар|фельдшер|иллюстратор|логопед|менеджер|инженер/iu,
+];
+
 export function retrieveMemory(
   records: readonly MemoryRecord[],
   query: string,
   limit = 12,
   /** Последняя реплика пользователя: её слова весят вдвое больше (живой прогон 2026-11-09). */
   userText = query,
+  semantic = true,
 ): MemoryRecord[] {
   const q = withConcepts(stems(query));
   const u = withConcepts(stems(userText));
@@ -274,7 +309,7 @@ export function retrieveMemory(
   // записи о пользователе и самые ранние записи независимо от совпадения слов.
   const recallSelf = /(что|о ч[её]м|про что) я (тебе |вам )?(рассказ|говорил|сказал|(по)?просил|упоминал|делил)|про себя|обо мне/i.test(userText);
   // «Помнишь, сколько ей лет?» — тоже просьба вспомнить (история D: возраст сестры не нашёлся).
-  const asksRemember = /помнишь|помните|напомни|не забыл[аи]?\b/i.test(userText);
+  const asksRemember = /помнишь|помните|напомни|не (?:забыл[аи]?|помню)(?!\p{L})/iu.test(userText);
   const asksEarly = /в первый (день|раз)|в первую встречу|в самом начале|в начале|когда (мы )?(только )?(познакомились|начали)/i.test(userText);
   const asksEvent = /тот (момент|случай|раз|вечер|день)|неловк|помнишь, как|что (тогда )?случилось/i.test(userText);
   const maxTurn = records.reduce((m, r) => Math.max(m, r.turn), 0);
@@ -302,9 +337,9 @@ export function retrieveMemory(
   };
   const byRecent = [...records].sort((a, b) => b.turn - a.turn);
   take(byRecent.filter((r) => r.status === "disputed"), 2);
-  const pinnedList = byRecent.filter((r) => pinned.has(r.kind));
+  const pinnedList = byRecent.filter((r) => r.status !== "assumption" && pinned.has(r.kind));
   // Ограничения, которые обозначил сам пользователь (здоровье, просьбы «не…»), — всегда: их мало, и их нельзя нарушать.
-  take(byRecent.filter((r) => r.owner === "user" && (
+  take(byRecent.filter((r) => r.status !== "assumption" && r.owner === "user" && (
     r.kind === "boundary" || (r.kind === "preference" && relationshipPaceLimit.test(r.content))
   )), 3);
   // D #142: при предложении пойти на крышу нужен исходный страх пользователя,
@@ -344,6 +379,27 @@ export function retrieveMemory(
   // Прямое совпадение со словами пользователя важнее общих закреплённых групп: иначе они
   // занимают все 12 мест (история D: «сестре — сколько лет?» не нашло «сестра, 16 лет»).
   take(scored.filter((r) => overlap(withConcepts(stems(r.content)), u) > 0 && score(r) >= 2), 3);
+  if (semantic) {
+    // A #83: сомнение в редкой детали должно поднять раннее высказывание о ней.
+    if (asksRemember) {
+      const exact = [...stems(userText)].filter((word) => word.length >= 5);
+      const grounded = byRecent.flatMap((record) => record.status === "active" && record.source ? [{ record, words: stems(record.source.quote) }] : []);
+      const rare = exact.flatMap((word) => {
+        const hits = grounded.filter(({ words }) => words.has(word));
+        return hits.length <= 2 ? hits.map(({ record }) => record) : [];
+      });
+      take(rare.sort((a, b) => a.turn - b.turn), 1);
+    }
+    const topics = semanticTopics.filter((topic) => topic.test(userText));
+    const matching = byRecent.filter((record) => record.status === "active" && topics.some((topic) => topic.test(record.content)));
+    if (matching.length) {
+      const ranked = matching.sort((a, b) => score(b) - score(a) || a.turn - b.turn);
+      // По каждому узкому признаку сохраняем и ранний источник, если поздняя запись — его пересказ.
+      const original = matching.filter((record) => record.owner === "user").sort((a, b) => a.turn - b.turn);
+      take(original, 1);
+      take(ranked, 2);
+    }
+  }
   // Закреплённые, относящиеся к теме.
   take(pinnedList.filter((r) => overlap(withConcepts(stems(r.content)), q) > 0), 3);
   take(pinnedList, 2);
@@ -356,8 +412,13 @@ export function retrieveMemory(
 /** 7.0.1: чьи это сведения — в метке, чтобы модель не присваивала себе факты пользователя (история D: «я не люблю высоту»). */
 const ownerLabels: Partial<Record<MemoryOwner, string>> = { user: "о пользователе", counterpart: "о собеседнике", both: "общее" };
 export function formatMemory(r: MemoryRecord): string {
+  return formatContextMemory(r);
+}
+
+export function formatContextMemory(r: MemoryRecord, turnOffset = 0): string {
   const owner = ownerLabels[r.owner] ? ` · ${ownerLabels[r.owner]}` : "";
-  const head = `[ход ${r.turn} · ${memoryKindLabels[r.kind]}${owner}${r.status === "disputed" ? " · ПРОТИВОРЕЧИЕ, уточни" : r.status === "assumption" ? " · предположение, не факт" : ""}] `;
+  const scene = r.source && r.turn <= turnOffset && turnOffset > 0 ? ` · встреча ${r.source.scene}` : "";
+  const head = `[ход ${r.turn} · ${memoryKindLabels[r.kind]}${owner}${scene}${r.status === "disputed" ? " · ПРОТИВОРЕЧИЕ, уточни" : r.status === "assumption" ? " · предположение, не факт" : ""}] `;
   return (head + r.content).slice(0, 300);
 }
 
@@ -375,7 +436,7 @@ export function earlySummary(messages: readonly Message[], windowStart: number, 
   const firstOther = early.find((m) => m.role === "assistant")?.content ?? "";
   const keyKinds: ReadonlySet<MemoryKind> = new Set(["event", "agreement", "refusal", "promise", "boundary"]);
   // turnOffset — реплики прошлых встреч: их ключевые события тоже часть «ранее».
-  const chronicle = records.filter((r) => r.turn <= turnOffset + userTurnsBefore && keyKinds.has(r.kind)).slice(-8);
+  const chronicle = records.filter((r) => r.status === "active" && r.turn <= turnOffset + userTurnsBefore && keyKinds.has(r.kind)).slice(-8);
   const parts = [
     `Ранее в разговоре (${userTurnsBefore} реплик пользователя, оригиналы сохранены локально).`,
     firstOther ? `Начало: собеседник — «${firstOther.slice(0, 160)}»` : "",
@@ -395,7 +456,7 @@ const refersBack = /помнишь|помню|тогда|раньше|в пер�
  * опирается на оригинал, а не додумывает (история A: «стопка комиксов» вместо
  * задетого стаканчика).
  */
-export function recallQuotes(messages: readonly Message[], windowStart: number, userText: string, max = 2): string[] {
+export function recallQuotes(messages: readonly Message[], windowStart: number, userText: string, max = 2, turnOffset = 0): string[] {
   if (windowStart <= 0 || !refersBack.test(userText)) return [];
   const u = withConcepts(stems(userText));
   let userTurn = 0;
@@ -404,7 +465,7 @@ export function recallQuotes(messages: readonly Message[], windowStart: number, 
     if (m.role === "user") userTurn++;
     if (i >= windowStart || !m.content.trim()) return;
     const s = overlap(withConcepts(stems(m.content)), u);
-    if (s >= 1) found.push({ i, s, line: `[реплика ${Math.max(1, userTurn)}, ${m.role === "user" ? "пользователь" : "собеседник"}] «${m.content.slice(0, 220)}»` });
+    if (s >= 1) found.push({ i, s, line: `[реплика ${turnOffset + Math.max(1, userTurn)}, ${m.role === "user" ? "пользователь" : "собеседник"}] «${m.content.slice(0, 220)}»` });
   });
   return found
     .sort((a, b) => b.s - a.s || a.i - b.i)
@@ -442,9 +503,15 @@ export const conversationLengthInfo: Record<ConversationLength, { label: string;
 };
 
 /** Синхронизация с ручной правкой списка заметок: удалённые записи уходят, новые добавляются текущим ходом. */
-export function syncRecords(records: readonly MemoryRecord[], values: readonly string[], turn: number): MemoryRecord[] {
+export function syncRecords(records: readonly MemoryRecord[], values: readonly string[], turn: number, previous = records.map((record) => record.content)): MemoryRecord[] {
   const keep = new Set(values.map((v) => v.trim()));
-  const kept = records.filter((r) => keep.has(r.content));
+  const displayed = new Set(previous);
+  const kept = records.filter((r) => !displayed.has(r.content) || keep.has(r.content));
   const missing = values.filter((v) => !kept.some((r) => r.content === v.trim()));
-  return addMemory(kept, missing, turn);
+  return addMemory(kept.map((record) => {
+    if (record.status !== "disputed" || kept.some((other) => other.id !== record.id && other.status === "disputed" &&
+      stableKinds.has(other.kind) && stableKinds.has(record.kind) &&
+      (record.owner === other.owner || record.owner === "unknown" || other.owner === "unknown") && contradicts(record.content, other.content))) return record;
+    return { ...record, status: "active" };
+  }), missing, turn);
 }

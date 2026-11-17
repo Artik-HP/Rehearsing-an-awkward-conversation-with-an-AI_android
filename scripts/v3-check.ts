@@ -4,7 +4,7 @@
  */
 import { crossCheckV3, validateV3 } from "../shared/scenario-v3";
 import { v3Library } from "../src/data/v3";
-import { scenarios } from "../src/domain/engine";
+import { scenarios } from "../src/domain/catalog";
 
 let problems = 0;
 for (const s of v3Library) {

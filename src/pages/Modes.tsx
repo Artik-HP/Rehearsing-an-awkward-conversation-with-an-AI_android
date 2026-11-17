@@ -1,4 +1,4 @@
-import type { MemoryRecord } from "../../shared/long-memory";
+import type { DialogueCarry } from "../../shared/dialogue-controller";
 import type { TrainingMode } from "../../shared/difficulty-controller";
 import { useState } from "react";
 import {
@@ -46,7 +46,7 @@ import {
 } from "../domain/modes";
 import type { Participant } from "../../shared/multi-party";
 import type { BossSetup, DoctorSetup, FinanceSetup, PartnerSetup, RefusalSetup } from "../domain/modes";
-import { scenarios } from "../domain/engine";
+import { scenarios } from "../domain/catalog";
 import { categories } from "../../shared/types";
 import type { IdeasOutput } from "../../shared/ai-schemas";
 import { ai } from "../lib/ai";
@@ -62,7 +62,7 @@ export interface StartOptions {
   /** 5.1: режим тренировки (например, адаптивный) из конструктора разговора. */
   trainingMode?: TrainingMode;
   /** 7.0: продолжение истории — память прошлой сцены. */
-  carry?: { records: MemoryRecord[]; scene: number; days: number; turnOffset?: number };
+  carry?: DialogueCarry;
 }
 type Tab = "partner" | "doctor" | "boss" | "finance" | "refusal" | "multi" | "custom";
 const sensitive =

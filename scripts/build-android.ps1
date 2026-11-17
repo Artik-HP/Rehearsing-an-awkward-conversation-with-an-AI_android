@@ -1,4 +1,4 @@
-param([switch]$SkipWebBuild)
+param([switch]$SkipWebBuild, [string]$ArtifactSuffix = '')
 $ErrorActionPreference = 'Stop'
 $projectRoot = Split-Path -Parent $PSScriptRoot
 Set-Location -LiteralPath $projectRoot
@@ -22,7 +22,8 @@ finally { Pop-Location }
 New-Item -ItemType Directory -Path 'artifacts/android' -Force | Out-Null
 $appVersion = (Get-Content -LiteralPath 'package.json' -Raw | ConvertFrom-Json).version
 if ($appVersion -notmatch '^\d+\.\d+\.\d+(-[a-zA-Z0-9.-]+)?$') { throw 'Invalid application version' }
-$apkTarget = Join-Path $projectRoot "artifacts/android/rehearsal-$appVersion-debug.apk"
+if ($ArtifactSuffix -and $ArtifactSuffix -notmatch '^-[a-z0-9-]+$') { throw 'Invalid APK artifact suffix' }
+$apkTarget = Join-Path $projectRoot "artifacts/android/rehearsal-$appVersion$ArtifactSuffix-debug.apk"
 Copy-Item -LiteralPath 'android/app/build/outputs/apk/debug/app-debug.apk' -Destination $apkTarget -Force
 $hashAlgorithm = [System.Security.Cryptography.SHA256]::Create()
 $apkStream = [System.IO.File]::OpenRead($apkTarget)

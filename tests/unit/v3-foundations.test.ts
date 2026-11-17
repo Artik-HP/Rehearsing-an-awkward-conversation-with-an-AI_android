@@ -18,7 +18,7 @@ import { personas, initialState } from "../../shared/simulation";
 import { personaIds } from "../../shared/types";
 import { characterFor } from "../../shared/character-engine";
 import { emotionalState } from "../../shared/emotional-engine";
-import { scenarios } from "../../src/domain/engine";
+import { scenarios } from "../../src/domain/catalog";
 import type { Message } from "../../shared/types";
 
 describe("branch memory", () => {

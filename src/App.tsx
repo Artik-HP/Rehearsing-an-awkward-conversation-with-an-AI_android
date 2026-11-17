@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from "react";
+import { lazy, Suspense, useEffect, useRef, useState } from "react";
 import {
   ArrowDownToLine,
   ArrowRight,
@@ -43,10 +43,11 @@ import {
 import type { LucideIcon } from "lucide-react";
 import { categories, scenarioSchema } from "../shared/types";
 import type { Branch, Difficulty, Message, Scenario } from "../shared/types";
-import { findScenario, makeCustomScenario, scenarios } from "./domain/engine";
+import { makeCustomScenario } from "./domain/engine";
 import { personas } from "../shared/simulation";
 import { defaults, readPreferences } from "./lib/preferences";
 import { clearDraft, loadDraft } from "./lib/draft";
+import type { Draft } from "./lib/draft";
 import type { Preferences } from "./lib/preferences";
 import { download, duration, readableDate, storage } from "./lib/storage";
 import type { Attempt, Favorite } from "./lib/storage";
@@ -55,23 +56,24 @@ import { isAndroid } from "./lib/native";
 import { dictionaries } from "./i18n";
 import { useDialog } from "./lib/useDialog";
 import { AudioPanel } from "./components/AudioPanel";
-import { Rehearsal } from "./components/Rehearsal";
 import type { DoctorExtras } from "./components/Rehearsal";
 import { difficultyLabels } from "./domain/labels";
 import { outcomeLabels } from "./domain/analysis";
-import { Modes } from "./pages/Modes";
 import type { StartOptions } from "./pages/Modes";
-import { Progress } from "./pages/Progress";
-import { Drills } from "./pages/Drills";
-import { Builder } from "./pages/Builder";
-import { Settings } from "./pages/Settings";
 import { QuickPreparation } from "./components/QuickPreparation";
-import { CreateConversation } from "./pages/CreateConversation";
-import { Help } from "./pages/Help";
-import { JobInterview } from "./pages/JobInterview";
 import { Onboarding, shouldShowOnboarding } from "./components/Onboarding";
 import { versionLabel } from "./lib/app-version";
 import { openGuide } from "./components/HelpTip";
+
+const Rehearsal = lazy(() => import("./components/Rehearsal").then((module) => ({ default: module.Rehearsal })));
+const Modes = lazy(() => import("./pages/Modes").then((module) => ({ default: module.Modes })));
+const Progress = lazy(() => import("./pages/Progress").then((module) => ({ default: module.Progress })));
+const Drills = lazy(() => import("./pages/Drills").then((module) => ({ default: module.Drills })));
+const Builder = lazy(() => import("./pages/Builder").then((module) => ({ default: module.Builder })));
+const Settings = lazy(() => import("./pages/Settings").then((module) => ({ default: module.Settings })));
+const CreateConversation = lazy(() => import("./pages/CreateConversation").then((module) => ({ default: module.CreateConversation })));
+const Help = lazy(() => import("./pages/Help").then((module) => ({ default: module.Help })));
+const JobInterview = lazy(() => import("./pages/JobInterview").then((module) => ({ default: module.JobInterview })));
 
 type Page =
   | "home"
@@ -205,6 +207,15 @@ function ConversationArt() {
 
 export default function App() {
   const [page, setPage] = useState<Page>(pageFromHash);
+  const [scenarios, setScenarios] = useState<Scenario[]>([]);
+  const [catalogError, setCatalogError] = useState(false);
+  useEffect(() => {
+    let active = true;
+    void import("./domain/catalog").then((catalog) => {
+      if (active) setScenarios(catalog.scenarios);
+    }).catch(() => { if (active) setCatalogError(true); });
+    return () => { active = false; };
+  }, []);
   const [prefs, setPrefs] = useState<Preferences>(readPreferences);
   const [draft, setDraft] = useState(loadDraft);
   const [onboarding, setOnboarding] = useState(shouldShowOnboarding);
@@ -213,7 +224,7 @@ export default function App() {
   const [practiceMode, setPracticeMode] = useState<"offline" | "ai">("offline");
   const [practiceKey, setPracticeKey] = useState(0);
   const [practiceOptions, setPracticeOptions] = useState<
-    StartOptions & { resume?: Message[] }
+    StartOptions & { resume?: Message[]; draft?: Draft }
   >({});
   const [attempts, setAttempts] = useState<Attempt[]>([]);
   const [favorites, setFavorites] = useState<Favorite[]>([]);
@@ -337,7 +348,7 @@ export default function App() {
     scenario: Scenario,
     attempt?: Attempt,
     mode?: "offline" | "ai",
-    options: StartOptions & { resume?: Message[] } = {},
+    options: StartOptions & { resume?: Message[]; draft?: Draft } = {},
   ) {
     setPracticeMode(
       options.mode ?? mode ?? (prefs.preferAI ? "ai" : "offline"),
@@ -529,6 +540,7 @@ export default function App() {
           </div>
         </header>
         <main id="main-content" ref={main} tabIndex={-1}>
+          <Suspense fallback={<p role="status" className="surface">Загружаем экран…</p>}>
           {loadError && (
             <p role="alert" className="error">
               {loadError}
@@ -585,6 +597,7 @@ export default function App() {
                   </button>
                   <button
                     className="button subtle"
+                    disabled={!scenarios.length}
                     onClick={() => start(scenarios[0])}
                   >
                     Начать репетицию
@@ -611,6 +624,8 @@ export default function App() {
                       start(draft.scenario, undefined, draft.mode, {
                         difficulty: draft.difficulty,
                         resume: draft.messages,
+                        carry: draft.carry,
+                        draft,
                       })
                     }
                   >
@@ -666,6 +681,7 @@ export default function App() {
                   <ChevronRight size={18} />
                 </button>
                 <button
+                  disabled={!scenarios.length}
                   onClick={() => {
                     start(scenarios[0], undefined, "ai");
                   }}
@@ -823,11 +839,9 @@ export default function App() {
                     ОТ ПЕРВОЙ ФРАЗЫ ДО СПОКОЙНОГО ФИНАЛА
                   </span>
                   <h1>Выберите разговор</h1>
-                  <p>
-                    {all.length}{" "}
-                    {plural(all.length, ["ситуация", "ситуации", "ситуаций"])},
-                    которые можно пройти в своём темпе.
-                  </p>
+                  <p>{catalogError ? "Встроенный каталог не загрузился. Обновите приложение." : !scenarios.length ? "Загружаем встроенные сценарии…" : (
+                    <>{all.length} {plural(all.length, ["ситуация", "ситуации", "ситуаций"])}, которые можно пройти в своём темпе.</>
+                  )}</p>
                 </div>
                 <button
                   className="button secondary"
@@ -1002,6 +1016,7 @@ export default function App() {
               extras={practiceOptions.extras as DoctorExtras | undefined}
               onSaved={() => void refresh()}
               carry={practiceOptions.carry}
+              resumeDraft={practiceOptions.draft}
               onNextScene={(carry) => start(selected, undefined, "ai", { difficulty: practiceOptions.difficulty, trainingMode: practiceOptions.trainingMode, carry })}
               onRetrain={(resume) =>
                 start(selected, undefined, "offline", {
@@ -1064,6 +1079,7 @@ export default function App() {
                   </p>
                   <button
                     className="button primary"
+                    disabled={!scenarios.length}
                     onClick={() => start(scenarios[0])}
                   >
                     Попробовать спокойный отказ
@@ -1109,7 +1125,7 @@ export default function App() {
                             start(
                               attempt.scenario.custom
                                 ? attempt.scenario
-                                : (findScenario(attempt.scenario.id) ??
+                                : (scenarios.find((scenario) => scenario.id === attempt.scenario.id) ??
                                     attempt.scenario),
                             )
                           }
@@ -1225,6 +1241,7 @@ export default function App() {
               notify={notify}
             />
           )}
+          </Suspense>
         </main>
         <div className="developer-credit">разработчик Artik_HP</div>
       </div>

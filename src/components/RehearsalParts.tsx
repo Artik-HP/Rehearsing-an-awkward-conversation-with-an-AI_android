@@ -119,10 +119,12 @@ export function StatePanel({
 
 export function MemoryPanel({
   items,
+  status,
   onRemove,
   onEdit,
 }: {
   items: string[];
+  status?: ReadonlyMap<string, "active" | "assumption" | "disputed">;
   onRemove?: (index: number) => void;
   onEdit?: (index: number, text: string) => void;
 }) {
@@ -147,6 +149,8 @@ export function MemoryPanel({
             ) : (
               <span>{item}</span>
             )}
+            {status?.get(item) === "assumption" && <small>Не подтверждено</small>}
+            {status?.get(item) === "disputed" && <small>Есть противоречие</small>}
             {onRemove && (
               <button
                 className="icon-button"

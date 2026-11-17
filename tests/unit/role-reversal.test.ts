@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
 import { reverseRoles } from "../../shared/role-reversal";
 import { aiRequestSchema } from "../../shared/types";
-import { scenarios } from "../../src/domain/engine";
+import { scenarios } from "../../src/domain/catalog";
 
 describe("4.0 §11: поменяться ролями", () => {
   const scenario = scenarios.find((s) => s.id === "partner-v3-cancelled-weekend")!;

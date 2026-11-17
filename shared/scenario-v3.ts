@@ -41,6 +41,8 @@ const v3Node = z.object({
   branch: z.string().max(30).optional(),
   choices: z.array(v3Choice).max(8).default([]),
   outcome: z.enum(outcomes).optional(),
+  reveals: z.array(nodeId).max(8).optional(),
+  requires: z.array(nodeId).max(8).optional(),
 });
 
 export const scenarioV3Schema = z
@@ -61,6 +63,7 @@ export const scenarioV3Schema = z
       relationship: line(400),
       /** Факты общей истории — их помнит собеседник. */
       history: z.array(line(300)).min(1).max(8),
+      knownFacts: z.array(nodeId).max(8).optional(),
     }),
     roles: z.object({
       user: z.object({
@@ -300,11 +303,13 @@ export function similarity(a: string, b: string): number {
   return common / (x.size + y.size - common);
 }
 const targetsOf = (c: Choice) => (c.next === "$react" ? (c.options ?? []) : [c.next]);
-function reachableFrom(scenario: Scenario, from: string): Set<string> {
+function reachableFrom(scenario: Scenario, from: string, stopAt: ReadonlySet<string> = new Set()): Set<string> {
   const seen = new Set([from]);
   const queue = [from];
   while (queue.length) {
-    const node = scenario.nodes[queue.pop()!];
+    const id = queue.pop()!;
+    if (stopAt.has(id)) continue;
+    const node = scenario.nodes[id];
     for (const c of node?.choices ?? [])
       for (const t of targetsOf(c))
         if (!seen.has(t)) {
@@ -352,6 +357,18 @@ export function validateV3(input: unknown): V3Report {
   const scenario = v3ToScenario(v3, false);
   const fromStart = reachableFrom(scenario, "start");
   for (const id of ids) if (!fromStart.has(id)) errors.push(`Узел «${id}» недостижим от начала`);
+  // Для каждого требования ищем путь, на котором раскрывающая реплика ещё не прозвучала.
+  const withoutFact = new Map<string, Set<string>>();
+  for (const [id, node] of Object.entries(v3.nodes)) {
+    for (const fact of node.requires ?? []) {
+      if (v3.background.knownFacts?.includes(fact)) continue;
+      if (!withoutFact.has(fact)) {
+        const revealing = Object.entries(v3.nodes).filter(([, candidate]) => candidate.reveals?.includes(fact)).map(([name]) => name);
+        withoutFact.set(fact, reachableFrom(scenario, "start", new Set(revealing)));
+      }
+      if (withoutFact.get(fact)!.has(id)) errors.push(`Узел «${id}»: факт «${fact}» известен не на всех путях`);
+    }
+  }
   // Каждая ветка достижима и сама может завершиться.
   for (const b of v3.branches) {
     if (!fromStart.has(b.entry)) errors.push(`Ветка «${b.id}» недостижима от начала`);

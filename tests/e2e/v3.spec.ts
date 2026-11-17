@@ -1,5 +1,6 @@
 import { test, expect } from "@playwright/test";
 import type { Page } from "@playwright/test";
+import AxeBuilder from "@axe-core/playwright";
 const startAI = async (page: Page) => {
   await page.goto("/");
   await page
@@ -43,12 +44,175 @@ test("a repeated AI episode cannot remember facts from its discarded future", as
   await page
     .getByRole("button", { name: "Повторить эпизод 4", exact: true })
     .click();
+  await page.goto("/");
+  await page.getByRole("region", { name: "Незавершённая репетиция" }).getByRole("button", { name: "Продолжить", exact: true }).click();
+  await page.getByLabel("Согласен отправлять текст этой репетиции", { exact: true }).check();
   await send(page, "Другой вариант второй реплики.");
   await expect(page.getByText("Ответ 3", { exact: true })).toBeVisible();
   expect(payloads[2].context.memory.join(" | ")).toContain("Первая договорённость");
   expect(payloads[2].context.memory.join(" | ")).not.toContain(
     "Факт из отменённого продолжения",
   );
+  await page.getByRole("button", { name: "Завершить и посмотреть разбор" }).click();
+  await expect(page.getByText("Вариант 1", { exact: true })).toBeVisible();
+});
+test("a cancelled AI turn can be recovered and only the completed exchange enters history", async ({ page }) => {
+  const payloads: any[] = [];
+  let release: () => void = () => {};
+  const firstResponse = new Promise<void>((resolve) => { release = resolve; });
+  await page.route("**/api/ai", async (route) => {
+    payloads.push(route.request().postDataJSON());
+    if (payloads.length === 1) {
+      await firstResponse;
+      await route.fulfill({ json: { text: "Отменённый ответ" } }).catch(() => {});
+      return;
+    }
+    await route.fulfill({ json: { text: "Полученный ответ", data: { reply: "Полученный ответ" }, chargedCost: 0 } });
+  });
+  await startAI(page);
+  await page.getByLabel("Своя реплика", { exact: true }).fill("Я хочу обсудить наш график.");
+  await page.goto("/");
+  await page.getByRole("region", { name: "Незавершённая репетиция" }).getByRole("button", { name: "Продолжить", exact: true }).click();
+  await expect(page.getByLabel("Своя реплика", { exact: true })).toHaveValue("Я хочу обсудить наш график.");
+  expect(payloads).toHaveLength(0);
+  await page.getByLabel("Согласен отправлять текст этой репетиции", { exact: true }).check();
+  await page.getByRole("button", { name: "Отправить реплику", exact: true }).click();
+  await expect.poll(() => payloads.length).toBe(1);
+  await page.getByRole("button", { name: "Отменить запрос" }).click();
+  release();
+  await expect(page.getByRole("alert")).toContainText("отменён");
+  await expect(page.locator(".message.user")).toHaveCount(0);
+  await page.goto("/");
+  await page.getByRole("region", { name: "Незавершённая репетиция" }).getByRole("button", { name: "Продолжить", exact: true }).click();
+  await expect(page.getByLabel("Своя реплика", { exact: true })).toHaveValue("Я хочу обсудить наш график.");
+  await page.getByLabel("Согласен отправлять текст этой репетиции", { exact: true }).check();
+  await page.getByRole("button", { name: "Отправить реплику", exact: true }).click();
+  await expect(page.getByText("Полученный ответ", { exact: true })).toBeVisible();
+  await expect(page.getByText("Отменённый ответ", { exact: true })).toHaveCount(0);
+  expect(payloads).toHaveLength(2);
+  expect(payloads[1].messages.filter(({ role }: { role: string }) => role === "user")).toEqual([
+    { role: "user", content: "Я хочу обсудить наш график." },
+  ]);
+});
+test("resuming a later meeting preserves carried state and the numbering of new memories", async ({ page }) => {
+  const payloads: any[] = [];
+  await page.route("**/api/ai", async (route) => {
+    payloads.push(route.request().postDataJSON());
+    const turn = payloads.length;
+    await route.fulfill({ json: {
+      text: `Ответ ${turn}`,
+      data: { reply: `Ответ ${turn}`, stateDelta: turn === 1 ? { trust: 24, irritation: 24 } : {}, newFacts: turn === 1 ? ["Пользователь боится высоты"] : ["Пользователь принёс альбом"] },
+      chargedCost: 0,
+    } });
+  });
+  await startAI(page);
+  await send(page, "Я боюсь высоты.");
+  await expect(page.getByText("Ответ 1", { exact: true })).toBeVisible();
+  await page.getByRole("button", { name: "Завершить и посмотреть разбор", exact: true }).click();
+  await page.getByRole("button", { name: "Продолжить историю: следующая встреча" }).click();
+  await page.getByLabel("Согласен отправлять текст этой репетиции", { exact: true }).check();
+  await send(page, "Я принёс альбом.");
+  await expect(page.getByText("Ответ 2", { exact: true })).toBeVisible();
+  const previousDate = await page.evaluate(() => {
+    const draft = JSON.parse(localStorage.getItem("rehearsal-draft")!);
+    draft.startedAt = "2026-11-08T12:00:00.000Z";
+    localStorage.setItem("rehearsal-draft", JSON.stringify(draft));
+    return new Date(draft.startedAt).toLocaleDateString("ru-RU");
+  });
+  await page.goto("/");
+  await page.getByRole("region", { name: "Незавершённая репетиция" }).getByRole("button", { name: "Продолжить", exact: true }).click();
+  await page.getByLabel("Согласен отправлять текст этой репетиции", { exact: true }).check();
+  await send(page, "Посмотрим альбом вместе?");
+  await expect(page.getByText("Ответ 3", { exact: true })).toBeVisible();
+  expect(payloads[1].context.state.trust).toBeGreaterThan(payloads[0].context.state.trust);
+  expect(payloads[1].context.state.trust).toBeLessThan(payloads[0].context.state.trust + 24);
+  expect(payloads[2].situation).toContain("Сцена 2");
+  expect(payloads[2].context.state).toEqual(payloads[1].context.state);
+  expect(payloads[2].context.memory.join(" ")).toMatch(/ход 2[^\]]+\] Пользователь принёс альбом/);
+  await page.getByRole("button", { name: "Завершить и посмотреть разбор", exact: true }).click();
+  await expect(page.getByText(`Встреча 2 · ${previousDate}`, { exact: true })).toBeVisible();
+});
+async function mockLocalVoice(page: Page, handsFree = false) {
+  await page.addInitScript(({ handsFree }) => {
+    if (handsFree && location.protocol.startsWith("http")) {
+      localStorage.setItem("rehearsal-settings", JSON.stringify({ handsFree: true, autoSend: true }));
+    }
+    let pending: { onresult?: (event: unknown) => void; onend?: () => void } | undefined;
+    class FakeSpeech {
+      static async available() { return "available"; }
+      start() { pending = this as typeof pending; }
+      stop() { /* Let the test deliver an already queued callback. */ }
+    }
+    Object.defineProperty(window, "SpeechRecognition", { configurable: true, value: FakeSpeech });
+    Object.defineProperty(window, "SpeechSynthesisUtterance", { configurable: true, value: class {} });
+    Object.defineProperty(speechSynthesis, "getVoices", { value: () => [{ lang: "ru-RU", localService: true }] });
+    Object.defineProperty(speechSynthesis, "speak", { value: (utterance: SpeechSynthesisUtterance) => {
+      window.setTimeout(() => utterance.onend?.({} as SpeechSynthesisEvent), 0);
+    } });
+    Object.assign(window, {
+      speechWaiting: () => !!pending,
+      deliverSpeech: (text: string) => {
+        const session = pending;
+        pending = undefined;
+        session?.onresult?.({ results: [[{ transcript: text }]] });
+        session?.onend?.();
+      },
+    });
+  }, { handsFree });
+}
+test("local voice preview requires a send action and pausing ignores a late result", async ({ page }) => {
+  await mockLocalVoice(page);
+  await page.goto("/");
+  await page.getByRole("button", { name: "Начать репетицию", exact: true }).click();
+  await page.getByRole("button", { name: "Ответить голосом", exact: true }).click();
+  await page.evaluate(() => (window as any).deliverSpeech("Я хочу заранее уточнить график."));
+  await expect(page.getByLabel("Своя реплика")).toHaveValue("Я хочу заранее уточнить график.");
+  await expect(page.locator(".message.user")).toHaveCount(0);
+  await page.getByRole("button", { name: "Ответить голосом", exact: true }).click();
+  await page.getByRole("button", { name: "Пауза голосового диалога" }).click();
+  await page.evaluate(() => (window as any).deliverSpeech("Этот ответ пришёл после паузы."));
+  await expect(page.getByLabel("Своя реплика")).toHaveValue("Я хочу заранее уточнить график.");
+  await page.getByRole("button", { name: "Отправить реплику", exact: true }).click();
+  await expect(page.locator(".message.user")).toHaveText(/Я хочу заранее уточнить график/);
+});
+test("hands-free mode sends only after a separate explicit voice confirmation", async ({ page }) => {
+  await mockLocalVoice(page, true);
+  await page.goto("/");
+  await page.getByRole("button", { name: "Начать репетицию", exact: true }).click();
+  const mic = page.getByRole("button", { name: "Ответить голосом", exact: true });
+  const hear = async (text: string) => {
+    await expect.poll(() => page.evaluate(() => (window as any).speechWaiting())).toBe(true);
+    await page.evaluate((value) => (window as any).deliverSpeech(value), text);
+  };
+  await mic.click();
+  await hear("Сверим расписание заранее.");
+  await expect(page.getByLabel("Своя реплика")).toHaveValue("Сверим расписание заранее.");
+  await hear("да");
+  await expect(mic).toBeVisible();
+  await expect(page.locator(".message.user")).toHaveCount(0);
+  await page.getByLabel("Своя реплика").fill("");
+  await mic.click();
+  await hear("Договоримся заранее.");
+  await expect(page.locator(".message.user")).toHaveCount(0);
+  await hear("Отправить реплику.");
+  await expect(page.locator(".message.user")).toHaveText(/Договоримся заранее/);
+});
+test("a near-limit warning can switch to offline without losing dialogue", async ({ page }) => {
+  let calls = 0;
+  await page.route("**/api/key-usage", (route) => route.fulfill({ json: { todayUsd: 1.99, remainingUsd: 0.01, limitUsd: 2, resetsDaily: true } }));
+  await page.route("**/api/ai", (route) => {
+    calls++;
+    return route.fulfill({ json: { text: "Мне нужно сверить время.", data: { reply: "Мне нужно сверить время." }, chargedCost: 0.001 } });
+  });
+  await startAI(page);
+  await send(page, "Обсудим время ещё раз.");
+  await expect(page.getByText("Мне нужно сверить время.", { exact: true })).toBeVisible();
+  await expect(page.getByText("Лимит ключа почти исчерпан.")).toBeVisible();
+  await page.getByRole("button", { name: "Продолжить автономно", exact: true }).click();
+  await expect(page.getByText("Мне нужно сверить время.", { exact: true })).toBeVisible();
+  await send(page, "Тогда отложим разговор.");
+  expect(calls).toBe(1);
+  await expect(page.locator(".message.user")).toHaveCount(2);
 });
 test("dangerous roleplay stops locally without contacting the cloud", async ({
   page,
@@ -375,11 +539,12 @@ test("7.0: долгий ИИ-разговор не обрывается и по�
   await page.route("**/api/ai", async (route) => {
     payloads.push(route.request().postDataJSON());
     const n = payloads.length;
+    const reply = n === 3 ? "В субботу на свидание не пойду." : `Ответ ${n}`;
     await route.fulfill({
       json: {
-        text: `Ответ ${n}`,
+        text: reply,
         data: {
-          reply: `Ответ ${n}`,
+          reply,
           newFacts: scriptedFacts[n] ?? [],
         },
         model: "test/model",
@@ -390,7 +555,7 @@ test("7.0: долгий ИИ-разговор не обрывается и по�
   await startAI(page);
   for (let i = 1; i <= 30; i++) {
     await send(page, userLines[i] ?? `Реплика номер ${i} про работу и выходные.`);
-    await expect(page.getByText(`Ответ ${i}`, { exact: true })).toBeVisible();
+    await expect(page.getByText(i === 3 ? "В субботу на свидание не пойду." : `Ответ ${i}`, { exact: true })).toBeVisible();
   }
   const last = payloads.at(-1);
   expect(last.context.length).toBe("open");
@@ -423,9 +588,12 @@ test("4.0: «Поменяться ролями» — ИИ говорит от л
   const payloads: any[] = [];
   await page.route("**/api/ai", async (route) => {
     payloads.push(route.request().postDataJSON());
-    await route.fulfill({ json: { text: "Ответ 1", data: { reply: "Ответ 1", newFacts: [] }, model: "test/model", chargedCost: 0 } });
+    const text = `Ответ ${payloads.length}`;
+    await route.fulfill({ json: { text, data: { reply: text, newFacts: [] }, model: "test/model", chargedCost: 0 } });
   });
   await startAI(page);
+  await page.getByLabel("Длина разговора", { exact: true }).selectOption("long");
+  await page.getByLabel("Характер собеседника", { exact: true }).selectOption("cautious-partner");
   await page.getByRole("checkbox", { name: /Поменяться ролями/ }).check();
   await expect(page.getByText("Извини, но я не смогу тебе помочь с этим.", { exact: true })).toBeVisible();
   await send(page, "Серьёзно? Я же тебе столько раз помогал.");
@@ -433,6 +601,39 @@ test("4.0: «Поменяться ролями» — ИИ говорит от л
   expect(payloads[0].context.role).toMatch(/позиция пользователя/);
   expect(payloads[0].situation).toMatch(/ПОМЕНЯТЬСЯ РОЛЯМИ/);
   expect(payloads[0].context.hiddenInterests).toEqual([]);
+  await page.goto("/");
+  await page.getByRole("region", { name: "Незавершённая репетиция" }).getByRole("button", { name: "Продолжить", exact: true }).click();
+  await page.getByLabel("Согласен отправлять текст этой репетиции", { exact: true }).check();
+  await send(page, "Я действительно рассчитывал на помощь.");
+  await expect(page.getByText("Ответ 2", { exact: true })).toBeVisible();
+  expect(payloads[1].context).toMatchObject({ role: payloads[0].context.role, length: "long", persona: "cautious-partner" });
+  await page.getByRole("button", { name: "Завершить и посмотреть разбор" }).click();
+  await page.getByRole("button", { name: "Продолжить историю: следующая встреча" }).click();
+  await expect(page.getByText("Извини, но я не смогу тебе помочь с этим.", { exact: true })).toBeVisible();
+  await page.getByLabel("Согласен отправлять текст этой репетиции", { exact: true }).check();
+  await send(page, "Можем сейчас договорить об этом?");
+  await expect(page.getByText("Ответ 3", { exact: true })).toBeVisible();
+  expect(payloads[2].context).toMatchObject({ role: payloads[0].context.role, length: "long", persona: "cautious-partner" });
+  expect(payloads[2].situation).toMatch(/Сцена 2.*ПОМЕНЯТЬСЯ РОЛЯМИ/);
+});
+
+test("switching to offline from the consent panel keeps the finished turns and unsent input", async ({ page }) => {
+  let calls = 0;
+  await page.route("**/api/ai", async (route) => {
+    calls++;
+    await route.fulfill({ json: { text: "Услышала вашу просьбу.", data: { reply: "Услышала вашу просьбу." }, chargedCost: 0 } });
+  });
+  await startAI(page);
+  await send(page, "Сегодня я не смогу помочь.");
+  await expect(page.getByText("Услышала вашу просьбу.", { exact: true })).toBeVisible();
+  const input = page.getByLabel("Своя реплика", { exact: true });
+  await input.fill("Могу помочь завтра утром.");
+  await page.getByRole("button", { name: "Продолжить в автономном режиме" }).click();
+  await expect(page.getByText("Услышала вашу просьбу.", { exact: true })).toBeVisible();
+  await expect(input).toHaveValue("Могу помочь завтра утром.");
+  await page.getByRole("button", { name: "Отправить реплику", exact: true }).click();
+  await expect(page.getByText("Могу помочь завтра утром.", { exact: true })).toBeVisible();
+  expect(calls).toBe(1);
 });
 
 test("5.0: незавершённую репетицию можно продолжить с главного экрана", async ({ page }) => {
@@ -497,7 +698,13 @@ test("7.0: поиск в длинном разговоре и следующая
   await expect(page.getByRole("button", { name: /Реплика номер 3/ })).toBeVisible();
   await page.getByText("Важные события разговора").click();
   await expect(page.getByRole("button", { name: /встретиться у фонтана/ })).toBeVisible();
+  await page.evaluate(() => { document.documentElement.dataset.theme = "dark"; });
+  const tools = await new AxeBuilder({ page }).include(".long-tools").withRules(["color-contrast"]).analyze();
+  expect(tools.violations).toEqual([]);
   await page.getByRole("button", { name: "Завершить и посмотреть разбор" }).click();
+  await page.getByText(/Встреча 1 ·/).click();
+  const review = await new AxeBuilder({ page }).include(".analysis").withRules(["color-contrast"]).analyze();
+  expect(review.violations).toEqual([]);
   await page.getByRole("button", { name: "Продолжить историю: следующая встреча" }).click();
   await page.getByLabel("Согласен отправлять текст этой репетиции", { exact: true }).check();
   await send(page, "Привет! Ну что, суббота в силе?");

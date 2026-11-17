@@ -66,6 +66,9 @@ export const messageSchema = z
   })
   .strict();
 export type Message = z.infer<typeof messageSchema> & {
+  /** Стабильный локальный источник. В облачном окне остаются только role и content. */
+  id?: string;
+  factWarning?: true;
   /** Local branch snapshot: never sent as a user/assistant message to the provider. */
   memorySnapshot?: { facts: string[]; twistCount: number; records?: MemoryRecord[] };
   /** 5.0 §5: имя участника, сказавшего реплику (многоперсонажная сцена). */
@@ -365,6 +368,7 @@ export const aiContextSchema = z
     counterpartGoal: z.string().max(500).optional(),
     hiddenInterests: shortList(5).optional(),
     memory: shortList(12).optional(),
+    revisitUserBoundary: z.enum(["height", "alcohol", "seafood"]).optional(),
     state: stateSchema.optional(),
     twistAllowed: z.boolean().optional(),
     // 7.0: долгие разговоры — номер хода больше не ограничен сотней.
@@ -372,6 +376,7 @@ export const aiContextSchema = z
     maxTurns: z.number().int().min(1).max(1000).optional(),
     /** Резюме ранней части разговора, не попавшей в окно последних реплик. */
     summary: z.string().max(1500).optional(),
+    chronicle: z.string().max(600).optional(),
     /** 7.0 §4.4: дословные реплики из ранней части разговора, когда пользователь вспоминает прошлое. */
     quotes: shortList(3).optional(),
     /** Желаемая длина разговора; open — без лимита по числу реплик. */

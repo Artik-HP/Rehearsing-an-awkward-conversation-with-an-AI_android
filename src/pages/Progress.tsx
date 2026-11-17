@@ -5,7 +5,7 @@ import type { Difficulty, Message, PersonaId, Scenario, Skill } from "../../shar
 import { skillLabels } from "../../shared/graph";
 import { classifyReply } from "../../shared/simulation";
 import { outcomeLabels } from "../domain/analysis";
-import { scenarios } from "../domain/engine";
+import { scenarios } from "../domain/catalog";
 import { difficultyLabels } from "../domain/labels";
 import { readableDate, storage } from "../lib/storage";
 import type { Attempt, Note } from "../lib/storage";

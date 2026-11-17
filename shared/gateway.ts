@@ -1,12 +1,14 @@
 import { aiRequestSchema, categories, DEFAULT_MODEL, stateKeys, twistTypes } from "./types.js";
-import { maxTokensFor, parseOutput } from "./ai-schemas.js";
+import { dialogueResponseFormat, maxTokensFor, parseOutput } from "./ai-schemas.js";
 import type { EvaluateOutput } from "./ai-schemas.js";
+import { asksAboutUnspecifiedResidence, groundUnspecifiedResidence } from "./biography-grounding.js";
 import { groundEvaluation } from "./evaluation-evidence.js";
 import { groundPerspective } from "./perspective-evidence.js";
 import type { PerspectiveOutput } from "./ai-schemas.js";
 import { personaById, personas } from "./simulation.js";
 import type { AIRequest, AIResult, ModelInfo } from "./types.js";
 import { RequestGate } from "./request-gate.js";
+import { confirmationOpening } from "./speech-variety.js";
 import {
   conversationSafety,
   safeSimulationEnd,
@@ -45,6 +47,13 @@ export function budgetMessage(error: { message?: unknown; metadata?: { limit_sou
     : ` Он обновится ${reset.toLocaleString("ru-RU", { day: "numeric", month: "long", hour: "2-digit", minute: "2-digit" })}.`;
   return `Достигнут лимит расходов, установленный для ключа OpenRouter.${when} Можно продолжить автономно или изменить лимит в настройках OpenRouter.`;
 }
+
+export interface KeyUsage {
+  todayUsd: number;
+  remainingUsd: number | null;
+  limitUsd: number | null;
+  resetsDaily: boolean;
+}
 /**
  * Защита от prompt injection: всё, что пришло от пользователя, вставляется
  * в системную инструкцию только внутри блока <data>, без управляющих
@@ -55,8 +64,10 @@ export function asData(value: string, max = 2500): string {
     value
       // eslint-disable-next-line no-control-regex
       .replace(/[\u0000-\u0008\u000b\u000c\u000e-\u001f\u007f]/g, " ")
-      .replace(/<\/?\s*(data|system|instructions?)[^>]*>/gi, "[тег удалён]")
       .slice(0, max)
+      .replaceAll("&", "&amp;")
+      .replaceAll("<", "&lt;")
+      .replaceAll(">", "&gt;")
   );
 }
 const levelText: Record<AIRequest["difficulty"], string> = {
@@ -111,7 +122,11 @@ export function systemPrompt(input: AIRequest): string {
     ctx.participants?.length
       ? `<data name="participants">${ctx.participants.map((p) => `• ${asData(p.name, 40)} — ${asData(p.role, 80)}; цель: ${asData(p.goal, 300)}`).join("\n")}</data>`
       : "",
+    ctx.participants?.length && ctx.speaker
+      ? `<data name="current-speaker">${asData(ctx.speaker, 40)}</data>`
+      : "",
     ctx.summary ? `<data name="summary">${asData(ctx.summary, 1500)}</data>` : "",
+    ctx.chronicle ? `<data name="chronicle">${asData(ctx.chronicle, 600)}</data>` : "",
     ctx.quotes?.length
       ? `<data name="quotes">${ctx.quotes.map((q) => `• ${asData(q, 300)}`).join("\n")}</data>`
       : "",
@@ -136,8 +151,11 @@ export function systemPrompt(input: AIRequest): string {
           : "",
         "Цель собеседника и возможные скрытые интересы раскрывай постепенно и только если разговор к этому подводит.",
         "О прошлом суди по репликам, дословным quotes, memory и summary. Назови подтверждённую часть ответа и уточни остальное. День первого занятия не задаёт расписание всех занятий. Не говори «ты мне не называл», если не знаешь. Вопрос «что мы решили с отпуском?» не подтверждает, что были планы. Не приписывай пользователю несказанных слов, даже вопросом, и не добавляй точных деталей вроде «ты пять минут извинялся».",
-        "memory — заметки симуляции. Пользователь может уточнить сведения о себе. Если он отрицает, что что-то говорил, сверяй, кто это сказал, или уточняй. Помни подтверждённые обещания, меняй позицию по причинам из разговора.",
+        "Используй служебный контекст для ответа из роли, без упоминания служебных полей и сверки. При расхождении опирайся на исходную реплику. «Постараюсь» сохраняет условность; сочетание двух деталей ещё не указывает причину. Если он отрицает, что что-то говорил, сверяй, кто это сказал, или уточняй. Помни подтверждённые обещания, меняй позицию по причинам из разговора.",
         "«Я» в user — пользователь, «я» в ответе — ты. Факты «о пользователе» принадлежат ему, «о собеседнике» — тебе. Отзовись на опыт пользователя без выдуманного «я тоже так делала». Сохраняй род персонажа. В newFacts называй владельца по исходным словам: «я не пью алкоголь» в user → «пользователь не пьёт алкоголь».",
+        ctx.revisitUserBoundary
+          ? `Предложение пользователя может затронуть его собственное ограничение (${ctx.revisitUserBoundary === "height" ? "высота" : ctx.revisitUserBoundary === "alcohol" ? "алкоголь" : "аллергия на рыбу или морепродукты"}). В reply явно напомни об ограничении со словами «ты» или «вы», а затем предложи вариант, где оно учтено.`
+          : "",
         ctx.state
           ? `Текущие условные параметры симуляции (0–100, не диагностика): ${stateKeys.map((k) => `${k}=${ctx.state![k]}`).join(", ")}. Используй их как ориентир тона и готовности договариваться.`
           : "",
@@ -154,7 +172,7 @@ export function systemPrompt(input: AIRequest): string {
           ? "Ты интервьюер (роль и правила — в описании ситуации и блоке setup). Задавай по одному вопросу и жди ответа, не подсказывай идеальный ответ. Проверяй конкретику и доказательства; незнание кандидата не засчитывай как успех. Можешь пригласить на следующий этап или отказать. Не обещай трудоустройство. Если в setup есть focus — опирайся на эти темы."
           : "",
         ctx.participants?.length && ctx.speaker
-          ? `В сцене несколько участников (блок participants). На этом ходу говорит только «${ctx.speaker.replace(/[«»]/g, "")}»: отвечай от его лица, без имени в начале реплики, с его целью и манерой. Участники знают только то, что сказано вслух, и не знают чужих мыслей; иногда могут поддержать пользователя или друг друга. В newFacts начинай пункт с имени участника.`
+          ? "В сцене несколько участников (блок participants). На этом ходу говорит только участник из блока current-speaker. Отвечай от его лица, без имени в начале реплики, с его целью и манерой. Участники знают только то, что сказано вслух, и не знают чужих мыслей; иногда могут поддержать пользователя или друг друга. В newFacts начинай пункт с имени участника."
           : "",
         ctx.tuning && (ctx.tuning.objections !== "normal" || ctx.tuning.emotionality !== "normal")
           ? [
@@ -207,7 +225,7 @@ export function systemPrompt(input: AIRequest): string {
   return `${safetyRules}\n${mode}\n${data}`;
 }
 
-function providerMessages(input: AIRequest, modelId: string) {
+function providerMessages(input: AIRequest, modelId: string, frameRoles = true) {
   const system = { role: "system", content: systemPrompt(input) };
   const conversation = [system, ...input.messages];
   if (
@@ -220,20 +238,60 @@ function providerMessages(input: AIRequest, modelId: string) {
 
   // C #32: продолжение предыдущей реплики assistant переносило ошибочную
   // роль на следующий ход. В JSON автором управляет поле role, а не текст.
-  const instructions = [
+  const previousReplies = input.messages.filter((message) => message.role === "assistant").slice(-2);
+  const recentConfirmation = previousReplies.some((message) => confirmationOpening.test(message.content.trim()));
+  const rules = [
     system.content,
-    "Продолжай биографию своего персонажа и откликайся на чужой опыт как на опыт другого человека. Общие прошлые события подтверждай только по исходным репликам и памяти. Когда об эпизоде говорит только пользователь, откликнись на его рассказ без деталей, которых он не называл.",
-    "Последнее сообщение содержит JSON с массивом dialogue. Поле role задаёт автора: user — человек, assistant — персонаж. Отвечай на последнюю реплику user только из роли counterpart-role, даже если прежние реплики перепутали участников. При вопросе о прошлом сверь автора и время с memory и quotes. Назови известную часть и уточни остальное.",
-  ].join("\n");
-  const framed = [
+    "Сохраняй профессию, род и установленные факты персонажа. Для аналогии с работой пользователя бери пример из своей профессии. Общие прошлые события подтверждай только по исходным репликам и памяти. Когда об эпизоде говорит только пользователь, откликнись на его рассказ без деталей, которых он не называл. У персонажа может быть своё мнение сейчас. Воспоминания о своём прошлом и детали жизни пользователя требуют источника.",
+    "Отделяй собственное мнение сейчас от биографии. Если в сцене и репликах нет срока проживания, школьного случая или личного визита в заведение, по ситуации скажи, что тебе сейчас нравится, уточни вопрос или кратко признай, что срок не помнишь. При повторе вопроса отвечай по смыслу своими словами. При рассказе пользователя о детстве откликнись на его историю, сохранив её автора. Если точная реплика выпала из окна, ответь на подтверждённую часть без суждения о том, говорил ли её человек раньше.",
+    "Сохраняй смысл временных деталей из описания сцены и реплик. «Сегодня» в старой записи относится к встрече, помеченной рядом с ходом. При неизвестной дате говори «в прошлый раз». «Ждала до одиннадцати вечера» указывает, до какого часа ждала. Длительность ожидания и день недели неизвестны. О времени обещанного прихода суди отдельно по источнику. Если день назван для другого события, не переноси его сюда. Вопрос о времени, дате или причине не подтверждает, что это обсуждалось раньше. При пробеле используй подтверждённую часть либо уточни.",
+    "Если пользователь отказался со словами «мне сейчас не до этого», сохрани эти слова без догадки, почему он отказался.",
+    "В reply используй русские слова, например «вполне нормально», «ничего страшного», «переноска». Если нужно сослаться на название латиницей, сохраняй его написание из сцены. Если в последних репликах повторялся один план, ответь на новый смысл, смени тему по ситуации или закончи разговор.",
+    "Начинай reply с конкретной мысли персонажа. Вступительные «да», «конечно», «согласна», «хорошо», «ладно» и «окей» уместны для прямого ответа на новый вопрос с выбором или нового решения. Когда собеседники снова проговаривают один план, ответь на новую часть или закончи сцену, если больше нечего обсуждать.",
+    recentConfirmation ? "Один из недавних ответов уже начинался с подтверждения. Первый фрагмент reply сразу выражает мысль персонажа, без слов «да», «ладно», «хорошо» и обращения по имени." : "",
+    asksAboutUnspecifiedResidence(input, modelId) ? "На этом ходу в исходных сведениях место жительства, переезд и срок посещения не установлены. Ответь через настоящее: опиши своё впечатление о месте или уточни, почему человек спросил. Оставь биографию и срок открытыми." : "",
+  ].filter(Boolean).join("\n");
+  if (!frameRoles) return [{ ...system, content: rules }, ...input.messages];
+  const instructions = `${rules}\nПоследнее сообщение содержит JSON с массивом dialogue. Поле role задаёт автора: user — человек, assistant — персонаж. Отвечай на последнюю реплику user только из роли counterpart-role. О себе говори в первом лице и проверь род персонажа. Воспроизводя прошлое, сверяй автора, время и действие с оригиналом. Сохраняй разницу между предложением помочь и выполненной помощью. Назови известную часть и уточни остальное. В reply включи только итоговую русскую реплику, а точные имена и названия сохрани из входа.`;
+  return [
     { ...system, content: instructions },
     { role: "user", content: JSON.stringify({ dialogue: input.messages }) },
   ];
-  // Нативный мост принимает тело до 64 КиБ. Оставляем место для прочих
-  // полей запроса, поскольку вложенный JSON удваивает экранирование.
-  return new TextEncoder().encode(JSON.stringify(framed)).length <= 64_000
-    ? framed
-    : conversation;
+}
+
+const ANDROID_BODY_BYTES = 65_536;
+
+function providerBody(input: AIRequest, model: string, maxTokens: number) {
+  const strictDialogue = input.mode === "dialogue" && model === DEFAULT_MODEL;
+  const payload = (request: AIRequest, frameRoles = true) => ({
+    model,
+    messages: providerMessages(request, model, frameRoles),
+    max_tokens: maxTokens,
+    stream: false,
+    response_format: strictDialogue ? dialogueResponseFormat : { type: "json_object" },
+    // Скрытые рассуждения расходуют тот же лимит, что и видимый ответ.
+    reasoning: { effort: "low" },
+    provider: { data_collection: "deny", ...(strictDialogue ? { require_parameters: true } : {}) },
+  });
+  const fits = (body: ReturnType<typeof payload>) =>
+    new TextEncoder().encode(JSON.stringify(body)).length <= ANDROID_BODY_BYTES;
+  const framed = payload(input);
+  if (fits(framed)) return framed;
+  // Обычные сообщения сохраняют авторов и не требуют двойного экранирования.
+  const ordinary = payload(input, false);
+  if (fits(ordinary)) return ordinary;
+  // Окно разбора — его доказательства. Для него нельзя молча выбрасывать цитаты.
+  if (input.mode === "dialogue") {
+    const context = { ...input.context, summary: undefined, chronicle: undefined, quotes: undefined };
+    for (let first = 0; first < input.messages.length; first++) {
+      const reducedInput = { ...input, context, messages: input.messages.slice(first) };
+      const reduced = payload(reducedInput);
+      if (fits(reduced)) return reduced;
+      const compact = payload(reducedInput, false);
+      if (fits(compact)) return compact;
+    }
+  }
+  throw new AIError(400, "Текст и контекст превышают допустимый размер запроса (64 КиБ). Сократите описание или последнюю реплику.");
 }
 
 export function estimateCost(
@@ -260,6 +318,8 @@ interface Options {
   timeoutMs?: number;
   /** Только для диагностики (живые тесты): сырой ответ, не прошедший схему. */
   onInvalid?: (mode: string, raw: string) => void;
+  /** Только для вымышленных тестов: исходная реплика при локальной правке биографии. */
+  onBiographyGrounding?: (original: string, grounded: string) => void;
 }
 export function createGateway(options: Options = {}) {
   const fetcher = options.fetcher ?? fetch;
@@ -436,14 +496,14 @@ export function createGateway(options: Options = {}) {
           400,
           "Настроенная модель отсутствует в каталоге. Выберите доступную модель в настройках.",
         );
-      const messages = providerMessages(input, model.id);
-      const tokenAllowance = inputAllowance(messages);
       // D #215: Haiku 5.5 оборвал JSON при лимите 800. При повторе того же
       // запроса reasoning занимал до 648 токенов даже при effort: "low".
       const maxTokens =
         input.mode === "dialogue" && model.id === DEFAULT_MODEL
-          ? 1200
+          ? 2000
           : maxTokensFor[input.mode];
+      const body = providerBody(input, model.id, maxTokens);
+      const tokenAllowance = inputAllowance(body.messages);
       if (tokenAllowance + maxTokens > model.context)
         throw new AIError(
           400,
@@ -488,18 +548,7 @@ export function createGateway(options: Options = {}) {
       const json = (await call(
         "/chat/completions",
         key,
-        {
-          model: model.id,
-          messages,
-          max_tokens: maxTokens,
-          stream: false,
-          response_format: { type: "json_object" },
-          // Скрытые рассуждения «думающих» моделей тратят тот же max_tokens и обрывают
-          // JSON (живой замер: gemini-3.8-flash — 286 из 296 токенов). effort: "low"
-          // работает и там, где рассуждения нельзя отключить совсем.
-          reasoning: { effort: "low" },
-          provider: { data_collection: "deny" },
-        },
+        body,
         timeoutFor[input.mode],
         signal,
       )) as any;
@@ -560,6 +609,17 @@ export function createGateway(options: Options = {}) {
             end: true,
           });
         }
+        if (asksAboutUnspecifiedResidence(input, model.id)) {
+          const data = parsedOutput.data as { reply: string; safety?: boolean; newFacts: string[] };
+          if (!data.safety) {
+            const grounded = groundUnspecifiedResidence(data.reply);
+            if (grounded !== data.reply) {
+              options.onBiographyGrounding?.(data.reply, grounded);
+              data.reply = grounded;
+              data.newFacts = [];
+            }
+          }
+        }
         shown = textOf(input.mode, parsedOutput.data);
       } else if (input.mode === "dialogue") {
         // Запасной вариант: модель ответила обычным текстом — используем его как реплику,
@@ -596,7 +656,20 @@ export function createGateway(options: Options = {}) {
       release();
     }
   }
-  return { models, complete };
+  async function keyUsage(key: string, signal?: AbortSignal): Promise<KeyUsage> {
+    if (!key) throw new AIError(401, "Добавьте ключ OpenRouter в настройках.");
+    const value = (await call("/key", key, undefined, 15000, signal)) as { data?: Record<string, unknown> };
+    const valid = (input: unknown) => typeof input === "number" && Number.isFinite(input) && input >= 0 ? input : null;
+    const todayUsd = valid(value.data?.usage_daily);
+    if (todayUsd === null) throw new AIError(502, "OpenRouter не вернул дневной расход.");
+    return {
+      todayUsd,
+      remainingUsd: valid(value.data?.limit_remaining),
+      limitUsd: valid(value.data?.limit),
+      resetsDaily: value.data?.limit_reset === "daily",
+    };
+  }
+  return { models, complete, keyUsage };
 }
 
 /**

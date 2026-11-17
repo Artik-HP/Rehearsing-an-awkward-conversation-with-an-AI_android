@@ -1,6 +1,6 @@
-# Архитектура · 7.0.0
+# Архитектура Android-приложения
 
-Дополнение 7.0: долгий контекст и память — `shared/long-memory.ts`, `shared/conversation-memory.ts`, журнал событий `shared/event-log.ts`, метрика речи `shared/speech-variety.ts` ([LONG_CONTEXT_ENGINE.md](LONG_CONTEXT_ENGINE.md), [MEMORY_ARCHITECTURE.md](MEMORY_ARCHITECTURE.md)). Версия программы — `src/lib/app-version.ts` (встраивается Vite из `package.json`; Android читает тот же файл в `android/app/build.gradle`). Новых хранилищ IndexedDB и миграций нет.
+Долгий контекст собирает `shared/dialogue-controller.ts`. Контроллер использует `long-memory.ts` и `conversation-memory.ts`, хранит происхождение записей и передаёт их в журнал `event-log.ts`. Версию из `package.json` используют Vite (`src/lib/app-version.ts`) и Gradle (`android/app/build.gradle`). Изменения черновиков читаются в существующей схеме IndexedDB. [Долгий контекст](LONG_CONTEXT_ENGINE.md), [архитектура памяти](MEMORY_ARCHITECTURE.md).
 
 Дополнение alpha.2: QuickPreparation + domain/preparation.ts собирают локальный план и создают персональную репетицию без автоматической записи. PerspectiveView выводит отдельный ответ perspective из общего шлюза; shared/perspective-evidence.ts сверяет точную цитату с ролью говорящего. ReviewReflection хранит раздельные черновики комментариев по выводам и сохраняет их в существующий store notes лишь по действию пользователя. Новых хранилищ и миграций нет. Категория «Финансы и долги» добавлена в конец массива категорий; библиотека содержит 201 встроенный сценарий / 19 V3.
 
@@ -8,9 +8,9 @@
 
 | Компонент | Владеющий код | Состояние |
 |---|---|---|
-| Scenario Engine | shared/graph.ts, src/domain/engine.ts | 182 старых сценария; полноценная ScenarioV3 ещё впереди |
-| Dialogue Engine | src/domain/engine.ts, components/Rehearsal.tsx | Графовые ходы, свободный текст, ветки, облачный диалог |
-| Character Engine | shared/character-engine.ts, simulation.ts | 25 профилей; новый расширяемый контракт |
+| Scenario Engine | shared/graph.ts, shared/scenario-v3.ts, src/domain/engine.ts | 320 сценариев, включая 49 сценариев V3 |
+| Dialogue Engine | src/domain/engine.ts, components/Rehearsal.tsx, shared/dialogue-controller.ts | Графовые ходы, свободный текст, ветки, облачный диалог и встречи |
+| Character Engine | shared/character-engine.ts, shared/simulation.ts | Профили собеседников и перенос состояния между встречами |
 | Emotional State | shared/emotional-engine.ts | 9 вычисляемых величин из базового состояния и длины беседы |
 | Context Memory | shared/conversation-memory.ts, MemorySettings.tsx | Снимки веток, редактирование, opt-in память сценария |
 | AI Orchestrator | shared/gateway.ts, request-gate.ts, ai-schemas.ts | Модульные промпты, схемы, расходы, таймауты, лимиты |
@@ -27,6 +27,6 @@
 
 Ветвление восстанавливает снимок памяти и количество поворотов из сохранённой части беседы. Отменённая ветка хранится для сравнения и учитывается при определении чувствительного содержимого попытки. Полное сравнение десяти альтернатив и генерация десяти независимых исходов пока не реализованы.
 
-UI репетиции пока остаётся большим stateful-компонентом. Связность уменьшена отдельными чистыми контрактами, но полное преобразование в независимые контроллеры и lazy loading ещё не закончено. Основной JS около 1,16 МБ, около 308 КБ gzip; предупреждение размера сборки не скрыто.
+Экран репетиции управляет состоянием интерфейса и передаёт подготовку запроса и запись памяти общему контроллеру. Экраны загружаются по мере открытия, асинхронная загрузка каталога начинается после монтирования приложения. В локальной сборке основной JS занимает около 404 КБ до сжатия. Отдельный пакет каталога по-прежнему вызывает предупреждение Vite о размере.
 
 Отдельные документы модулей и точные ограничения — README.md, TEST_REPORT.md и NEXT_STEPS.md.

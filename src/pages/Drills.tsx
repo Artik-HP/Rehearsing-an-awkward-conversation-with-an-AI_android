@@ -18,7 +18,7 @@ import { ai } from "../lib/ai";
 import type { Preferences } from "../lib/preferences";
 import type { DrillOutput } from "../../shared/ai-schemas";
 import type { Drill, DrillFeedback, DrillKind } from "../domain/drills";
-import { scenarios } from "../domain/engine";
+import { scenarios } from "../domain/catalog";
 import { storage } from "../lib/storage";
 
 type Tab = "micro" | "stress" | "reverse";

@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { personalRecommendations } from "../../src/domain/recommendations";
-import { scenarios } from "../../src/domain/engine";
+import { scenarios } from "../../src/domain/catalog";
 import type { Attempt } from "../../src/lib/storage";
 
 const attempt = (id: string, date: string, lines: string[]): Attempt =>

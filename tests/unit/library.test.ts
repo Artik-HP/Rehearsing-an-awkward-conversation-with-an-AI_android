@@ -1,6 +1,7 @@
 import { describe, expect, it } from "vitest";
 import seeds from "../../src/data/seeds.json";
-import { scenarios, step, startState } from "../../src/domain/engine";
+import { step, startState } from "../../src/domain/engine";
+import { scenarios } from "../../src/domain/catalog";
 import { buildScenario, seedSchema } from "../../shared/graph";
 import type { Seed } from "../../shared/graph";
 import { categories, difficulties, scenarioSchema } from "../../shared/types";
@@ -21,24 +22,24 @@ function rng(seed: number) {
 }
 
 describe("библиотека сценариев", () => {
-  it("содержит не меньше 150 сценариев с уникальными id и названиями", () => {
-    expect(scenarios.length).toBeGreaterThanOrEqual(180);
+  it("содержит не меньше 320 сценариев с уникальными id и названиями", () => {
+    expect(scenarios.length).toBeGreaterThanOrEqual(320);
     expect(new Set(scenarios.map((s) => s.id)).size).toBe(scenarios.length);
     expect(new Set(scenarios.map((s) => s.title)).size).toBe(scenarios.length);
   });
   it("распределена по категориям не меньше, чем требует ТЗ", () => {
     const need: Record<string, number> = {
-      "Романтические отношения": 35,
-      "Просьбы, отказы и границы": 25,
-      "Врачи и медицина": 25,
-      "Работа и карьера": 25,
-      "Семья и родственники": 15,
-      "Бизнес и фриланс": 15,
+      "Романтические отношения": 75,
+      "Просьбы, отказы и границы": 45,
+      "Врачи и медицина": 40,
+      "Работа и карьера": 40,
+      "Семья и родственники": 30,
+      "Бизнес и фриланс": 25,
       "Бытовые ситуации": 10,
-      "Друзья и соседи": 10,
+      "Друзья и соседи": 20,
       "Учёба": 10,
       "Родители и дети": 10,
-      "Финансы и долги": 8,
+      "Финансы и долги": 15,
     };
     for (const category of categories)
       expect(scenarios.filter((s) => s.category === category).length, category).toBeGreaterThanOrEqual(need[category]);
